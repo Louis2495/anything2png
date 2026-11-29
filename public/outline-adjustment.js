@@ -1,4 +1,4 @@
-import { snapOutline } from './edges.js?v=adjust-refit';
+import { snapOutline } from './edges.js?v=soft-snap';
 
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 

@@ -40,7 +40,7 @@ function edgeCandidates(point, before, after, edges, width, height, radius) {
     const y = point.y + dy;
     if (x < 0 || x > width || y < 0 || y > height) return { x, y, dx, dy, score: -Infinity };
     const strength = edges[Math.min(height - 1, Math.round(y)) * width + Math.min(width - 1, Math.round(x))];
-    const score = Math.min(90, Math.max(0, strength - 12) * .9) - 31 * Math.abs(offset) / radius;
+    const score = Math.min(90, Math.max(0, strength - 18) * .9) - 44 * Math.abs(offset) / radius;
     return { x, y, dx, dy, score };
   });
 }
