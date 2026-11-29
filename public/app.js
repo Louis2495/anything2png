@@ -1,6 +1,6 @@
-import { moveOutline, nearestOutline, outlineHandle } from './outline-adjustment.js';
+import { moveOutline, nearestOutline, outlineHandle, refitOutline } from './outline-adjustment.js?v=adjust-refit';
 import { clipTo, cropEdits, extendEdits, imageLimits, initialEdits, paintMark, rectangle, trace, transformEdits, validSize, worldPoint } from './editor-geometry.js';
-import { edgeMap, snapLiveStroke, snapOutline } from './edges.js?v=gentle-snap';
+import { edgeMap, snapLiveStroke, snapOutline } from './edges.js?v=adjust-refit';
 
 const byId = id => document.getElementById(id);
 const canvas = byId('canvas');
@@ -395,6 +395,7 @@ canvas.addEventListener('pointerdown', event => {
     stroke = {
       kind: 'adjust', pointer: event.pointerId, region: hit.region, start: point, handle,
       points: handle, moved: false,
+      refitRadius: byId('snap').checked ? Math.max(2, Math.min(24, Math.round(10 * scale))) : 0,
     };
   } else {
     const radius = byId('snap').checked ? Math.max(3, Math.min(44, Math.round(18 * canvas.width / rect.width))) : 0;
@@ -444,7 +445,8 @@ canvas.addEventListener('pointerup', event => {
   stroke = undefined;
   if (gesture.kind === 'adjust') {
     if (gesture.moved) {
-      const points = gesture.points.map(point => worldPoint(outputPoint(point), edits));
+      const fitted = refitOutline(gesture.points, gesture.handle, edges, canvas.width, canvas.height, gesture.refitRadius);
+      const points = fitted.map(point => worldPoint(outputPoint(point), edits));
       const regions = edits.regions.map((region, index) => index === gesture.region ? { ...region, points } : region);
       commit({ ...edits, regions });
     } else render();

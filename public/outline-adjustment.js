@@ -1,3 +1,5 @@
+import { snapOutline } from './edges.js?v=adjust-refit';
+
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 export function nearestOutline(regions, pointer, tolerance) {
@@ -59,4 +61,31 @@ export function moveOutline(handle, dx, dy, width, height) {
     x: Math.max(0, Math.min(width, x + weight * dx)),
     y: Math.max(0, Math.min(height, y + weight * dy)),
   }));
+}
+
+export function refitOutline(points, handle, edges, width, height, radius) {
+  if (!radius) return points;
+  const firstFixed = handle.findIndex(point => !point.weight);
+  const lastFixed = handle.findLastIndex(point => !point.weight);
+  if (firstFixed < 0) return points;
+
+  // Fit only the edited arc, resampled after the drag so it can grow or shrink.
+  const arc = [...points.slice(lastFixed), ...points.slice(0, firstFixed + 1)];
+  const samples = [arc[0]];
+  for (let i = 1; i < arc.length; i++) {
+    const start = arc[i - 1];
+    const end = arc[i];
+    const steps = Math.max(1, Math.ceil(distance(start, end) / Math.max(1, radius / 3)));
+    for (let step = 1; step <= steps; step++) {
+      const fraction = step / steps;
+      samples.push({ x: start.x + (end.x - start.x) * fraction, y: start.y + (end.y - start.y) * fraction });
+    }
+  }
+
+  const fitted = snapOutline(samples, edges, width, height, radius, false);
+  const joined = samples.map((point, i) => {
+    const blend = Math.min(1, i / 3, (samples.length - 1 - i) / 3);
+    return { x: point.x + (fitted[i].x - point.x) * blend, y: point.y + (fitted[i].y - point.y) * blend };
+  });
+  return [...joined, ...points.slice(firstFixed + 1, lastFixed)];
 }

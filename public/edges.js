@@ -74,11 +74,11 @@ export function snapLiveStroke(points, snapped, edges, width, height, radius) {
   }
 }
 
-export function snapOutline(points, edges, width, height, radius) {
+export function snapOutline(points, edges, width, height, radius, closeLoop = true) {
   if (!radius || points.length < 3) return points;
   const first = points[0];
   const last = points.at(-1);
-  const closed = Math.hypot(first.x - last.x, first.y - last.y) <= Math.min(5, radius / 2);
+  const closed = closeLoop && Math.hypot(first.x - last.x, first.y - last.y) <= Math.min(5, radius / 2);
   const samples = closed ? points.slice(0, -1) : points;
   if (samples.length < 3) return points;
 
