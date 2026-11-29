@@ -1,4 +1,5 @@
-import { moveOutline, nearestOutline, outlineHandle, refitOutline } from './outline-adjustment.js?v=soft-snap';
+import { simplifyPoints, smoothJitters } from './outline-smoothing.js';
+import { inwardNormal, moveOutline, nearestOutline, outlineHandle, refitOutline } from './outline-adjustment.js?v=smooth-outlines';
 import { clipTo, cropEdits, extendEdits, imageLimits, initialEdits, paintMark, rectangle, trace, transformEdits, validSize, worldPoint } from './editor-geometry.js';
 import { edgeMap, snapLiveStroke, snapOutline } from './edges.js?v=soft-snap';
 
@@ -156,7 +157,7 @@ function render() {
     const outlines = projectedOutlines();
     for (const [index, region] of edits.regions.entries()) {
       const dragged = stroke?.kind === 'adjust' && stroke.region === index;
-      trace(ctx, dragged ? stroke.points : outlines[index]);
+      trace(ctx, dragged ? stroke.adjusted : outlines[index]);
       ctx.closePath();
       paintOutline(region.mode, scale);
       if (dragged) {
@@ -171,7 +172,7 @@ function render() {
       }
     }
     if (stroke?.kind === 'cutout') {
-      trace(ctx, stroke.snapped || stroke.points);
+      trace(ctx, smoothJitters(stroke.snapped || stroke.points, stroke.tolerance));
       paintOutline(stroke.mode, scale);
     }
   }
@@ -394,12 +395,12 @@ canvas.addEventListener('pointerdown', event => {
     const handle = outlineHandle(outlines[hit.region], hit, 38 * scale);
     stroke = {
       kind: 'adjust', pointer: event.pointerId, region: hit.region, start: point, handle,
-      points: handle, moved: false,
+      points: handle, adjusted: handle, moved: false, normal: inwardNormal(handle), tolerance: 1.5 * scale,
       refitRadius: byId('snap').checked ? Math.max(2, Math.min(16, Math.round(7 * scale))) : 0,
     };
   } else {
     const radius = byId('snap').checked ? Math.max(2, Math.min(28, Math.round(11 * canvas.width / rect.width))) : 0;
-    stroke = { kind: 'cutout', mode, points: [], snapped: radius ? [] : null, last: point, radius, pointer: event.pointerId };
+    stroke = { kind: 'cutout', mode, points: [], snapped: radius ? [] : null, last: point, radius, tolerance: 1.5 * canvas.width / rect.width, pointer: event.pointerId };
     addPoint(point);
   }
   canvas.focus({ preventScroll: true });
@@ -418,6 +419,8 @@ function trackPointer(event) {
     const dy = point.y - stroke.start.y;
     stroke.moved = Math.hypot(dx, dy) > .25;
     stroke.points = moveOutline(stroke.handle, dx, dy, canvas.width, canvas.height);
+    stroke.inward = dx * stroke.normal.x + dy * stroke.normal.y > 0;
+    stroke.adjusted = refitOutline(stroke.points, stroke.handle, edges, canvas.width, canvas.height, 0, stroke.tolerance, stroke.inward);
     return;
   }
   if (stroke.kind === 'crop') {
@@ -445,7 +448,7 @@ canvas.addEventListener('pointerup', event => {
   stroke = undefined;
   if (gesture.kind === 'adjust') {
     if (gesture.moved) {
-      const fitted = refitOutline(gesture.points, gesture.handle, edges, canvas.width, canvas.height, gesture.refitRadius);
+      const fitted = refitOutline(gesture.points, gesture.handle, edges, canvas.width, canvas.height, gesture.refitRadius, gesture.tolerance, gesture.inward);
       const points = fitted.map(point => worldPoint(outputPoint(point), edits));
       const regions = edits.regions.map((region, index) => index === gesture.region ? { ...region, points } : region);
       commit({ ...edits, regions });
@@ -478,7 +481,9 @@ canvas.addEventListener('pointerup', event => {
   const completed = gesture.radius
     ? snapOutline(gesture.points, edges, canvas.width, canvas.height, gesture.radius)
     : gesture.points;
-  const points = completed.map(point => worldPoint(outputPoint(point), edits));
+  const smoothed = smoothJitters(completed, gesture.tolerance);
+  const simplified = simplifyPoints(smoothed, gesture.tolerance / 2);
+  const points = (simplified.length >= 3 ? simplified : smoothed).map(point => worldPoint(outputPoint(point), edits));
   commit({ ...edits, regions: [...edits.regions, { mode: gesture.mode, points }] });
 });
 for (const type of ['pointercancel', 'lostpointercapture']) {

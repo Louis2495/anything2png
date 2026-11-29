@@ -1,3 +1,4 @@
+import { simplifyPoints, smoothJitters } from './outline-smoothing.js';
 import { snapOutline } from './edges.js?v=soft-snap';
 
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -63,14 +64,59 @@ export function moveOutline(handle, dx, dy, width, height) {
   }));
 }
 
-export function refitOutline(points, handle, edges, width, height, radius) {
-  if (!radius) return points;
+export function inwardNormal(points) {
+  const signedArea = points.reduce((area, point, i) => {
+    const next = points[(i + 1) % points.length];
+    return area + point.x * next.y - point.y * next.x;
+  }, 0);
+  const anchor = points[0];
+  const before = points.findLast(point => distance(point, anchor) > 0) || anchor;
+  const after = points.find(point => distance(point, anchor) > 0) || anchor;
+  const orientation = Math.sign(signedArea);
+  return { x: (before.y - after.y) * orientation, y: (after.x - before.x) * orientation };
+}
+
+function trimFold(points) {
+  const start = points[0];
+  const end = points.at(-1);
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const length = dx * dx + dy * dy;
+  let previous = 0;
+  const kept = points.slice(1, -1).filter(point => {
+    const progress = (point.x - start.x) * dx + (point.y - start.y) * dy;
+    if (progress <= previous || progress >= length) return false;
+    previous = progress;
+    return true;
+  });
+  const trimmed = [start, ...kept, end];
+  const arcLength = trimmed.reduce((sum, point, i) => i ? sum + distance(trimmed[i - 1], point) : sum, 0);
+  // A compressed bend can still bunch up even when vertices progress along the
+  // chord. Rejoin that span directly, then let edge fitting recover nearby detail.
+  return arcLength > 1.25 * Math.sqrt(length) ? [start, end] : trimmed;
+}
+
+export function refitOutline(points, handle, edges, width, height, radius, tolerance = 0, inward = false) {
+  if (!radius && !tolerance) return points;
   const firstFixed = handle.findIndex(point => !point.weight);
   const lastFixed = handle.findLastIndex(point => !point.weight);
   if (firstFixed < 0) return points;
 
-  // Fit only the edited arc, resampled after the drag so it can grow or shrink.
-  const arc = [...points.slice(lastFixed), ...points.slice(0, firstFixed + 1)];
+  // Work on each side of the handle so trimming folded segments never drops the point being dragged.
+  let before = [...points.slice(lastFixed), points[0]];
+  let after = points.slice(0, firstFixed + 1);
+  if (inward) {
+    before = trimFold(before);
+    after = trimFold(after);
+  }
+  function clean(arc) {
+    return tolerance ? simplifyPoints(smoothJitters(arc, tolerance), tolerance / 2) : arc;
+  }
+  const arc = [...clean(before).slice(0, -1), ...clean(after)];
+  const rest = points.slice(firstFixed + 1, lastFixed);
+  if (!radius) return [...arc, ...rest];
+
+  // Resample the reshaped arc at its new length before finding nearby edges.
   const samples = [arc[0]];
   for (let i = 1; i < arc.length; i++) {
     const start = arc[i - 1];
@@ -87,5 +133,5 @@ export function refitOutline(points, handle, edges, width, height, radius) {
     const blend = Math.min(1, i / 3, (samples.length - 1 - i) / 3);
     return { x: point.x + (fitted[i].x - point.x) * blend, y: point.y + (fitted[i].y - point.y) * blend };
   });
-  return [...joined, ...points.slice(firstFixed + 1, lastFixed)];
+  return [...clean(joined), ...rest];
 }
