@@ -1,4 +1,4 @@
-import { edgeMap, snapOutline } from './edges.js?v=continuous-boundary';
+import { edgeMap, snapLiveStroke, snapOutline } from './edges.js?v=live-snap';
 
 const byId = id => document.getElementById(id);
 const canvas = byId('canvas');
@@ -76,7 +76,7 @@ function render() {
     paintOutline(region.mode, scale);
   }
   if (stroke) {
-    traceStroke(ctx, stroke.points, width, height);
+    traceStroke(ctx, stroke.snapped || stroke.points, 1, 1);
     paintOutline(stroke.mode, scale);
   }
 }
@@ -188,9 +188,12 @@ function eventPoint(event, rect) {
 }
 
 function addPoint(point) {
-  const normalized = { x: point.x / canvas.width, y: point.y / canvas.height };
   const previous = stroke.points.at(-1);
-  if (!previous || previous.x !== normalized.x || previous.y !== normalized.y) stroke.points.push(normalized);
+  if (previous?.x === point.x && previous.y === point.y) return;
+  stroke.points.push(point);
+  if (stroke.snapped) {
+    snapLiveStroke(stroke.points, stroke.snapped, edges, canvas.width, canvas.height, stroke.radius);
+  }
 }
 
 function extendStroke(event) {
@@ -210,7 +213,7 @@ canvas.addEventListener('pointerdown', event => {
   const rect = canvas.getBoundingClientRect();
   const point = eventPoint(event, rect);
   const radius = byId('snap').checked ? Math.max(4, Math.min(56, Math.round(24 * canvas.width / rect.width))) : 0;
-  stroke = { mode, points: [], last: point, radius, pointer: event.pointerId };
+  stroke = { mode, points: [], snapped: radius ? [] : null, last: point, radius, pointer: event.pointerId };
   canvas.setPointerCapture(event.pointerId);
   addPoint(point);
   render();
@@ -231,10 +234,10 @@ canvas.addEventListener('pointerup', event => {
     return;
   }
   const { width, height } = canvas;
-  const points = outline.radius
-    ? snapOutline(outline.points.map(({ x, y }) => ({ x: x * width, y: y * height })),
-      edges, width, height, outline.radius).map(({ x, y }) => ({ x: x / width, y: y / height }))
+  const completed = outline.radius
+    ? snapOutline(outline.points, edges, width, height, outline.radius)
     : outline.points;
+  const points = completed.map(({ x, y }) => ({ x: x / width, y: y / height }));
   commitRegions([...regions, { mode: outline.mode, points }]);
 });
 for (const type of ['pointercancel', 'lostpointercapture']) {

@@ -21,8 +21,7 @@ svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width:
 .header-inner { height: 74px; display: flex; align-items: center; justify-content: space-between; }
 .brand { display: inline-flex; align-items: center; text-decoration: none; color: var(--ink); font-size: 23px; font-weight: 800; letter-spacing: -1.2px; }
 .brand > span:last-child { color: #547238; }
-.brand-icon { margin-right: 10px; width: 36px; height: 36px; display: grid; place-items: center; background: var(--green); border-radius: 10px; }
-.brand-icon svg { width: 22px; height: 22px; }
+.brand-icon { margin-right: 10px; width: 36px; height: 36px; display: block; flex: none; border-radius: 9px; }
 .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 15px; min-height: 41px; border: 1px solid transparent; border-radius: 9px; font-size: 14px; font-weight: 700; }
 .primary { background: var(--green); color: #243116; border-color: #c6e77e; }
 .primary:hover:not(:disabled) { background: #c8ec72; }

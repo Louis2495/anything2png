@@ -27,6 +27,53 @@ export function edgeMap(pixels, width, height) {
   return edges;
 }
 
+function edgeCandidates(point, before, after, edges, width, height, radius) {
+  const steps = Math.min(24, Math.ceil(radius));
+  const length = Math.hypot(after.x - before.x, after.y - before.y);
+  const normalX = length ? (before.y - after.y) / length : 0;
+  const normalY = length ? (after.x - before.x) / length : 0;
+  return Array.from({ length: 2 * steps + 1 }, (_, choice) => {
+    const offset = radius * (choice - steps) / steps;
+    const dx = offset * normalX;
+    const dy = offset * normalY;
+    const x = point.x + dx;
+    const y = point.y + dy;
+    if (x < 0 || x > width || y < 0 || y > height) return { x, y, dx, dy, score: -Infinity };
+    const strength = edges[Math.min(height - 1, Math.round(y)) * width + Math.min(width - 1, Math.round(x))];
+    const score = Math.min(90, Math.max(0, strength - 12) * .9) - 23 * Math.abs(offset) / radius;
+    return { x, y, dx, dy, score };
+  });
+}
+
+// Penalize abrupt shifts and gaps between neighboring samples.
+function transition(a, b, distance) {
+  const shift = Math.abs(a.dx - b.dx) + Math.abs(a.dy - b.dy);
+  const span = Math.hypot(a.x - b.x, a.y - b.y);
+  return 2 * shift + 4 * Math.max(0, span - distance - 2);
+}
+
+export function snapLiveStroke(points, snapped, edges, width, height, radius) {
+  // A new sample gives the previous tip a two-sided direction. Update only
+  // those two points so the rest of the already drawn outline stays steady.
+  for (let i = Math.max(0, points.length - 2); i < points.length; i++) {
+    const point = points[i];
+    const before = points[i - 1] || point;
+    const after = points[i + 1] || point;
+    const prior = snapped[i - 1];
+    const distance = Math.hypot(point.x - before.x, point.y - before.y);
+    let best = { ...point, dx: 0, dy: 0 };
+    let bestScore = -Infinity;
+    for (const candidate of edgeCandidates(point, before, after, edges, width, height, radius)) {
+      const score = candidate.score - (prior ? .45 * transition(prior, candidate, distance) : 0);
+      if (score > bestScore) {
+        best = candidate;
+        bestScore = score;
+      }
+    }
+    snapped[i] = best;
+  }
+}
+
 export function snapOutline(points, edges, width, height, radius) {
   if (!radius || points.length < 3) return points;
   const first = points[0];
@@ -37,32 +84,11 @@ export function snapOutline(points, edges, width, height, radius) {
 
   // Compare matching boundaries across the whole stroke. Nearby samples favor
   // similar displacements so a texture edge cannot easily pull one point away.
-  const steps = Math.min(24, Math.ceil(radius));
   const candidates = samples.map((point, index) => {
     const before = samples[index - 1] || (closed ? samples.at(-1) : point);
     const after = samples[index + 1] || (closed ? samples[0] : point);
-    const length = Math.hypot(after.x - before.x, after.y - before.y);
-    const normalX = length ? (before.y - after.y) / length : 0;
-    const normalY = length ? (after.x - before.x) / length : 0;
-    return Array.from({ length: 2 * steps + 1 }, (_, choice) => {
-      const offset = radius * (choice - steps) / steps;
-      const dx = offset * normalX;
-      const dy = offset * normalY;
-      const x = point.x + dx;
-      const y = point.y + dy;
-      if (x < 0 || x > width || y < 0 || y > height) return { x, y, dx, dy, score: -Infinity };
-      const strength = edges[Math.min(height - 1, Math.round(y)) * width + Math.min(width - 1, Math.round(x))];
-      const score = Math.min(90, Math.max(0, strength - 12) * .9) - 23 * Math.abs(offset) / radius;
-      return { x, y, dx, dy, score };
-    });
+    return edgeCandidates(point, before, after, edges, width, height, radius);
   });
-
-  // Penalize abrupt shifts and gaps between neighboring samples.
-  function transition(a, b, distance) {
-    const shift = Math.abs(a.dx - b.dx) + Math.abs(a.dy - b.dy);
-    const span = Math.hypot(a.x - b.x, a.y - b.y);
-    return 2 * shift + 4 * Math.max(0, span - distance - 2);
-  }
 
   let bestScore = -Infinity;
   let bestPath = samples;

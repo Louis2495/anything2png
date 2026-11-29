@@ -8,6 +8,7 @@ const mime = {
   js: 'text/javascript; charset=utf-8',
   mjs: 'text/javascript; charset=utf-8',
   jpg: 'image/jpeg',
+  png: 'image/png',
   svg: 'image/svg+xml',
   wasm: 'application/wasm',
 };
@@ -85,14 +86,17 @@ createServer(async (request, response) => {
   }
   const file = pathname === '/' ? '/index.html' : pathname;
   const isPublic = /^\/public\/(?:[\w@.-]+\/)*[\w@.-]+$/.test(file);
-  if (request.method !== 'GET' || (!isPublic && !['/index.html', '/tools.html'].includes(file))) {
+  if (!['GET', 'HEAD'].includes(request.method) || (!isPublic && !['/index.html', '/tools.html'].includes(file))) {
     response.writeHead(404).end();
     return;
   }
   try {
     const data = await readFile(new URL('.' + file, import.meta.url));
     const extension = file.split('.').at(-1);
-    response.writeHead(200, { 'Content-Type': mime[extension] || 'application/octet-stream' }).end(data);
+    response.writeHead(200, {
+      'Content-Type': mime[extension] || 'application/octet-stream',
+      'Content-Length': data.length,
+    }).end(request.method === 'HEAD' ? undefined : data);
   } catch {
     response.writeHead(404).end();
   }

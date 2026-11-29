@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { edgeMap, snapOutline } from '../public/edges.js';
+import { edgeMap, snapLiveStroke, snapOutline } from '../public/edges.js';
 
 const size = 100;
 function image(fill) {
@@ -25,4 +25,17 @@ test('preserves flat strokes and bypasses snapping with radius zero', () => {
   const flat = image(() => [100, 100, 100, 255]);
   assert.equal(snapOutline(points, flat, size, size, 24), points);
   assert.equal(snapOutline(points, flat, size, size, 0), points);
+});
+
+test('the live stroke snaps as samples arrive and keeps earlier points steady', () => {
+  const edges = image((x) => x < 50 ? [255, 0, 0, 255] : [0, 130, 0, 255]);
+  const points = [];
+  const snapped = [];
+  for (let y = 20; y <= 40; y += 2) {
+    const earliest = snapped[0];
+    points.push({ x: 40, y });
+    snapLiveStroke(points, snapped, edges, size, size, 24);
+    if (points.length > 1) assert.ok(snapped.at(-1).x >= 48 && snapped.at(-1).x <= 51);
+    if (points.length > 2) assert.equal(snapped[0], earliest);
+  }
 });
