@@ -1,22 +1,30 @@
 # Anything2PNG
 
-Anything2PNG is a browser-based image converter and cutout editor. PNG is the default export and preserves transparency. WebP preserves transparency too, and JPEG uses a white background.
+[Open Anything2PNG](https://louis2495.github.io/anything2png/). The home page opens the PNG editor. Pick **All tools** to open the file toolkit.
 
-## Run locally
+## Use it
 
-Install Node.js 20 or newer and ImageMagick 7 (`magick` on your PATH) for extended image decoding. The project has no npm dependencies.
+- **Images** — Convert browser-supported images, HEIC, and TIFF to PNG, JPEG, WebP, ICO, or BMP. The PNG editor supports edge-snapped keep and remove regions, preview, and transparent exports.
+- **PDF** — Merge, split, reorder, rotate, crop, redact, compare, compress, flatten, and rebuild PDFs. Add text, page numbers, watermarks, and visible signatures. Fill interactive forms, set or remove a known password, extract text or images, scan images, run OCR, or present a PDF.
+- **Media** — Convert between common video and audio formats, export GIFs, extract audio, and read text aloud with your browser's voices.
+- **Documents** — Convert DOCX, TXT, HTML, Markdown, EPUB, XLSX, CSV, JSON, XML, and PPTX. Export PDFs to DOCX, XLSX, PPTX, HTML, EPUB, and TXT.
+- **Archives** — Create ZIP or TAR archives, extract common archives including RAR, convert archives, and identify file types from their contents.
+
+The Pages app processes files in the browser. Media conversion and OCR download engine data or language packs from jsDelivr. Speech playback uses the voices your device or browser provides. Converting documents can simplify layouts, and some PDF operations rasterize pages. OCR supports English, Spanish, French, and German. PDF watermark removal handles toolkit watermarks and PDF watermark annotations. It cannot reliably separate marks embedded in page artwork. Signatures are visual. Audio transcription, legacy Office formats, and some proprietary image formats are unsupported.
+
+## GitHub Pages
+
+In **Settings → Pages**, choose **Deploy from a branch**, then **main** and **/ (root)**. The root `index.html` is served as the site. The checked-in browser bundles and relative paths let the site run directly from a project URL such as `/anything2png/`.
+
+## Develop
+
+Requires Node.js 20 or later. ImageMagick 7 is optional for local raster formats beyond the browser decoder.
 
 ```sh
+npm ci
+npm run build
+npm test
 npm start
 ```
 
-Open http://localhost:3000. The server also accepts `PORT`, `HOST`, and `MAGICK_BIN` environment overrides. Run `npm test` to check edge snapping.
-
-## Edit an image
-
-1. Open an image or drop it onto the canvas. Use the sample image to try the tools immediately.
-2. Draw around a region and release to close the outline. Start with **Keep region** to create a transparent background, or **Remove region** to cut a hole in the original image. Subsequent keep regions add back pixels and remove regions subtract them, in drawing order.
-3. **Edge snapping** pulls a stroke toward nearby, high-contrast boundaries. Turn it off for precise freehand edits or areas where it follows the wrong boundary.
-4. Use **Preview** to see the actual transparency, then choose a download format. Exports use the input image dimensions.
-
-Browser-supported images are decoded locally. For files the browser cannot open, the server attempts to decode supported raster formats such as TIFF, HEIC, and PSD. Extended support depends on the installed ImageMagick build. Some proprietary and raw formats are unsupported. Animated and multi-page inputs export a single still image. Files are limited to 25 MB and 40 megapixels, with a maximum of 8,192 pixels per side.
+Open http://localhost:3000. `PORT`, `HOST`, and `MAGICK_BIN` are optional. The build generates `public/vendor/`; commit updated bundles alongside changes to their source so GitHub Pages can serve them without running a build. Runtime licenses are in `public/vendor/licenses/`. Third-party sources include [heic-to and libheif](https://github.com/hoppergee/heic-to/tree/v1.6.7), [PDF.js](https://github.com/mozilla/pdf.js), [Tesseract.js](https://github.com/naptha/tesseract.js), [libarchive.js](https://github.com/nika-begiashvili/libarchivejs), and [qpdf-wasm](https://github.com/jspawn/qpdf-wasm).

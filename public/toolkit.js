@@ -1,0 +1,398 @@
+import { categories, findConversion, tools } from './catalog.js';
+import { icon } from './icons.js';
+
+const byId = id => document.getElementById(id);
+const dialog = byId('tool-dialog');
+const input = byId('tool-files');
+const drop = byId('tool-drop');
+const status = byId('tool-status');
+const result = byId('tool-result');
+const download = byId('download-result');
+const run = byId('run-tool');
+let category = 'all';
+let active;
+let files = [];
+let urls = [];
+let revision = 0;
+let busy = false;
+
+function objectUrl(blob) {
+  const url = URL.createObjectURL(blob);
+  urls.push(url);
+  return url;
+}
+
+function clearResult() {
+  result.replaceChildren();
+  for (const url of urls) URL.revokeObjectURL(url);
+  urls = [];
+  download.hidden = true;
+}
+
+function iconButton(name, label, handler) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'button quiet icon-button';
+  button.setAttribute('aria-label', label);
+  button.title = label;
+  button.innerHTML = icon(name);
+  button.addEventListener('click', handler);
+  return button;
+}
+
+function renderGrid() {
+  const search = byId('search').value.trim().toLowerCase();
+  const query = search.split(/\s+/).filter(Boolean);
+  const conversion = findConversion(search);
+  const matches = tools.filter(tool => {
+    const terms = [tool.label, tool.keywords, ...tool.options.flatMap(value => value.values || [])].join(' ').toLowerCase();
+    return (category === 'all' || category === tool.category) &&
+      (conversion ? tool.id === conversion.id : query.every(word => /^(to|from|and)$/.test(word) || terms.includes(word)));
+  });
+  byId('tool-grid').replaceChildren(...matches.map(tool => {
+    const button = document.createElement('button');
+    button.className = 'card tool-card';
+    button.dataset.category = tool.category;
+    button.innerHTML = '<span class="category-icon">' + icon(tool.icon) + '</span><strong></strong>';
+    button.querySelector('strong').textContent = tool.label;
+    button.addEventListener('click', () => open(tool, conversion?.format));
+    return button;
+  }));
+  if (!matches.length) byId('tool-grid').textContent = 'No matching tools.';
+}
+
+for (const [id, [label, symbol]] of Object.entries(categories)) {
+  const button = document.createElement('button');
+  button.className = 'button category';
+  button.setAttribute('aria-pressed', String(category === id));
+  button.innerHTML = icon(symbol) + label;
+  button.addEventListener('click', () => {
+    category = id;
+    for (const item of byId('categories').children) item.setAttribute('aria-pressed', String(item === button));
+    renderGrid();
+  });
+  byId('categories').append(button);
+}
+document.querySelectorAll('[data-icon]').forEach(element => { element.innerHTML = icon(element.dataset.icon); });
+byId('search').addEventListener('input', renderGrid);
+renderGrid();
+
+function open(tool, format) {
+  revision++;
+  active = tool;
+  files = [];
+  busy = false;
+  run.disabled = false;
+  clearResult();
+  dialog.dataset.category = tool.category;
+  byId('tool-icon').innerHTML = icon(tool.icon);
+  byId('tool-title').textContent = tool.label;
+  const hint = byId('tool-hint');
+  hint.textContent = tool.hint || '';
+  hint.hidden = !tool.hint;
+  input.value = '';
+  input.multiple = Boolean(tool.multiple);
+  input.accept = tool.accept === '*/*' ? '' : tool.accept;
+  input.hidden = drop.hidden = !tool.accept;
+  const camera = byId('camera-control');
+  if (camera) camera.remove();
+  if (tool.camera) {
+    const label = document.createElement('label');
+    label.id = 'camera-control';
+    label.className = 'button nav-link';
+    label.innerHTML = icon('image') + 'Camera';
+    const cameraInput = document.createElement('input');
+    cameraInput.type = 'file';
+    cameraInput.accept = 'image/*';
+    cameraInput.setAttribute('capture', 'environment');
+    cameraInput.className = 'visually-hidden';
+    cameraInput.addEventListener('change', () => choose([...cameraInput.files]));
+    label.append(cameraInput);
+    drop.after(label);
+  }
+  status.textContent = '';
+  byId('tool-options').replaceChildren(...tool.options.map(makeOption));
+  const output = byId('option-format');
+  const match = output && [...output.options].find(option => option.value.toLowerCase() === format);
+  if (match) output.value = match.value;
+  if (tool.selection) addSelection();
+  if (tool.id === 'organize') addOrganizer();
+  renderFiles();
+  dialog.showModal();
+}
+
+function makeOption(option) {
+  const label = document.createElement('label');
+  label.className = 'option';
+  label.textContent = option.label;
+  const control = document.createElement(option.values ? 'select' : option.type === 'textarea' ? 'textarea' : 'input');
+  control.id = 'option-' + option.id;
+  if (option.values) {
+    for (const value of option.values) control.add(new Option(value, value));
+  } else {
+    if (option.type !== 'textarea') control.type = option.type;
+    control.placeholder = option.placeholder || '';
+  }
+  if (option.value != null) control.value = option.value;
+  label.append(control);
+  return label;
+}
+
+function addSelection() {
+  const container = document.createElement('div');
+  container.className = 'pdf-preview';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'button quiet';
+  button.innerHTML = icon('crop') + 'Draw area';
+  const pageOption = makeOption({ id: 'draw-page', label: 'Preview page', type: 'number', placeholder: '1' });
+  const stage = document.createElement('div');
+  stage.className = 'selection-stage';
+  button.addEventListener('click', async () => {
+    if (!files[0]) { status.textContent = 'Choose a PDF first.'; return; }
+    const token = revision;
+    button.disabled = true;
+    try {
+      const page = Number(byId('option-draw-page').value || 1);
+      const { previewPage } = await import('./vendor/pdf.js');
+      const canvas = await previewPage(files[0], page);
+      if (token !== revision) return;
+      const outline = document.createElement('div');
+      outline.className = 'selection-outline';
+      outline.hidden = true;
+      stage.replaceChildren(canvas, outline);
+      let start;
+      function position(event) {
+        const bounds = canvas.getBoundingClientRect();
+        const percent = (value, size) => Math.min(100, Math.max(0, 100 * value / size));
+        return [percent(event.clientX - bounds.left, bounds.width), percent(event.clientY - bounds.top, bounds.height)];
+      }
+      function drag(event) {
+        if (!start) return;
+        const end = position(event);
+        const box = [Math.min(start[0], end[0]), Math.min(start[1], end[1]), Math.abs(end[0] - start[0]), Math.abs(end[1] - start[1])];
+        ['left', 'top', 'width', 'height'].forEach((key, index) => { outline.style[key] = box[index] + '%'; });
+        outline.hidden = false;
+        return box;
+      }
+      canvas.addEventListener('pointerdown', event => {
+        if (event.button !== 0) return;
+        start = position(event);
+        canvas.setPointerCapture(event.pointerId);
+      });
+      canvas.addEventListener('pointermove', drag);
+      canvas.addEventListener('pointerup', event => {
+        const box = drag(event);
+        start = undefined;
+        if (!box || box[2] < .5 || box[3] < .5) { outline.hidden = true; return; }
+        byId('option-box').value = box.map(value => value.toFixed(2)).join(', ');
+        byId('option-pages').value ||= String(page);
+      });
+      canvas.addEventListener('pointercancel', () => { start = undefined; outline.hidden = true; });
+      status.textContent = 'Drag over the page.';
+    } catch (error) {
+      if (token === revision) status.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+  container.append(pageOption, button, stage);
+  byId('tool-options').append(container);
+}
+
+function addOrganizer() {
+  const preview = document.createElement('div');
+  preview.className = 'organizer-grid';
+  const toggle = document.createElement('button');
+  toggle.className = 'button quiet';
+  toggle.type = 'button';
+  toggle.innerHTML = icon('organize') + 'Show pages';
+  const pagesInput = byId('option-pages');
+  pagesInput.addEventListener('input', () => preview.replaceChildren());
+  toggle.addEventListener('click', async () => {
+    if (!files[0]) { status.textContent = 'Choose a PDF first.'; return; }
+    const token = revision;
+    toggle.disabled = true;
+    try {
+      const { thumbnails } = await import('./vendor/pdf.js');
+      const pages = await thumbnails(files[0], pagesInput.value);
+      if (token !== revision) return;
+      function draw() {
+        pagesInput.value = pages.map(item => item.page).join(', ');
+        preview.replaceChildren(...pages.map((item, index) => {
+          const card = document.createElement('div');
+          const label = document.createElement('strong');
+          label.textContent = 'Page ' + item.page;
+          const buttons = document.createElement('div');
+          buttons.className = 'page-buttons';
+          for (const [offset, symbol, action] of [[-1, 'up', 'Move earlier'], [1, 'down', 'Move later'], [0, 'close', 'Remove']]) {
+            const button = iconButton(symbol, action + ' page ' + item.page, () => {
+              if (offset) [pages[index], pages[index + offset]] = [pages[index + offset], pages[index]];
+              else pages.splice(index, 1);
+              draw();
+              const next = preview.children[Math.min(index + offset, pages.length - 1)];
+              const focus = next?.querySelector('button:not(:disabled)') || toggle;
+              focus.focus();
+            });
+            button.disabled = offset ? !pages[index + offset] : pages.length === 1;
+            buttons.append(button);
+          }
+          card.append(item.canvas, label, buttons);
+          return card;
+        }));
+      }
+      draw();
+      status.textContent = '';
+    } catch (error) {
+      if (token === revision) status.textContent = error.message || 'Could not preview this PDF.';
+    } finally {
+      toggle.disabled = false;
+    }
+  });
+  byId('tool-options').append(toggle, preview);
+}
+
+function choose(selected) {
+  if (busy || !active.accept || !selected.length) return;
+  revision++;
+  files = active.multiple ? [...files, ...selected] : selected.slice(0, 1);
+  clearResult();
+  dialog.querySelector('.selection-stage')?.replaceChildren();
+  dialog.querySelector('.organizer-grid')?.replaceChildren();
+  if (active.id === 'organize') byId('option-pages').value = '';
+  if (byId('option-box')) byId('option-box').value = '';
+  dialog.querySelectorAll('[id^=option-field-]').forEach(field => field.parentElement.remove());
+  status.textContent = '';
+  renderFiles();
+}
+
+function editFiles(index, offset) {
+  if (busy) return;
+  revision++;
+  if (offset === 0) files.splice(index, 1);
+  else [files[index], files[index + offset]] = [files[index + offset], files[index]];
+  clearResult();
+  dialog.querySelector('.selection-stage')?.replaceChildren();
+  dialog.querySelector('.organizer-grid')?.replaceChildren();
+  if (active.id === 'organize') byId('option-pages').value = '';
+  if (byId('option-box')) byId('option-box').value = '';
+  dialog.querySelectorAll('[id^=option-field-]').forEach(field => field.parentElement.remove());
+  renderFiles();
+}
+
+function renderFiles() {
+  byId('file-list').replaceChildren(...files.map((file, index) => {
+    const li = document.createElement('li');
+    const name = document.createElement('span');
+    name.textContent = file.name;
+    li.append(name);
+    for (const [offset, symbol, label] of [[-1, 'up', 'Move up'], [1, 'down', 'Move down'], [0, 'close', 'Remove file']]) {
+      if (offset && !files[index + offset]) continue;
+      li.append(iconButton(symbol, label + ' ' + file.name, () => editFiles(index, offset)));
+    }
+    return li;
+  }));
+}
+
+input.addEventListener('change', () => { choose([...input.files]); input.value = ''; });
+drop.addEventListener('dragover', event => { event.preventDefault(); drop.classList.add('dragging'); });
+drop.addEventListener('dragleave', () => drop.classList.remove('dragging'));
+drop.addEventListener('drop', event => {
+  event.preventDefault();
+  drop.classList.remove('dragging');
+  choose([...event.dataTransfer.files]);
+});
+byId('close-tool').addEventListener('click', () => dialog.close());
+dialog.addEventListener('close', () => { revision++; clearResult(); speechSynthesis.cancel(); });
+
+const pdfToolIds = new Set(['merge', 'split', 'organize', 'rotate', 'compress', 'crop', 'redact', 'compare', 'repair', 'flatten', 'number', 'watermark', 'unwatermark', 'sign', 'edit', 'form', 'extract-text', 'extract-images', 'metadata', 'pdf-image', 'image-pdf', 'scan', 'ocr']);
+
+async function execute(id, selected, options, progress) {
+  if (id === 'image') return (await import('./vendor/images.js')).convertImages(selected, options.format);
+  if (id === 'protect' || id === 'unlock') return (await import('./vendor/secure.js')).securePdf(id, selected[0], options.password);
+  if (pdfToolIds.has(id)) return (await import('./vendor/pdf.js')).pdfTool(id, selected, options, progress);
+  if (id === 'present') return { preview: selected[0], fullscreen: true };
+  if (id === 'video' || id === 'audio') return (await import('./vendor/media.js')).convertMedia(selected[0], options.format, progress);
+  if (id === 'speech') {
+    if (!options.text.trim()) throw new Error('Enter text first.');
+    speechSynthesis.cancel();
+    speechSynthesis.speak(new SpeechSynthesisUtterance(options.text));
+    return { text: 'Reading aloud…' };
+  }
+  if (active.category === 'archive') return (await import('./vendor/archives.js')).archiveTool(id, selected, options);
+  return (await import('./vendor/documents.js')).documentTool(id, selected, options);
+}
+
+function showOutput(output) {
+  if (output.fields) {
+    for (const field of output.fields) byId('tool-options').append(makeOption(field));
+    status.textContent = 'Edit the fields, then select Run again.';
+    return;
+  }
+  if (output.text) {
+    const pre = document.createElement('pre');
+    pre.textContent = output.text;
+    result.append(pre);
+  }
+  if (output.preview) {
+    const iframe = document.createElement('iframe');
+    iframe.title = 'PDF presentation';
+    iframe.src = objectUrl(output.preview);
+    iframe.allowFullscreen = true;
+    result.append(iframe);
+    if (output.fullscreen && iframe.requestFullscreen) {
+      const full = iconButton('play', 'Full screen', () => iframe.requestFullscreen().catch(() => {}));
+      result.prepend(full);
+    }
+  }
+  if (output.blob) {
+    download.href = objectUrl(output.blob);
+    download.download = output.name;
+    download.hidden = false;
+  }
+  if (output.entries) {
+    const list = document.createElement('ul');
+    for (const entry of output.entries) {
+      const li = document.createElement('li');
+      const link = document.createElement('a');
+      link.textContent = entry.name;
+      link.download = entry.name.split('/').at(-1);
+      link.href = objectUrl(entry.blob);
+      li.append(link);
+      list.append(li);
+    }
+    result.append(list);
+  }
+  status.textContent = output.blob ? 'Ready to download.' : '';
+}
+
+byId('tool-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (busy) return;
+  if (active.accept && !files.length) { status.textContent = 'Choose a file first.'; return; }
+  if (files.length > 100 || files.reduce((total, file) => total + file.size, 0) > 150 * 1024 * 1024) {
+    status.textContent = 'Use up to 100 files and 150 MB per run.';
+    return;
+  }
+  clearResult();
+  const selected = [...files];
+  const token = revision;
+  const options = Object.fromEntries([...byId('tool-options').querySelectorAll('[id^=option-]')]
+    .map(control => [control.id.slice(7), control.value]));
+  busy = true;
+  run.disabled = true;
+  status.textContent = 'Working…';
+  try {
+    const output = await execute(active.id, selected, options, message => {
+      if (token === revision) status.textContent = message;
+    });
+    if (token === revision) showOutput(output);
+  } catch (error) {
+    if (token === revision) status.textContent = error.message || (typeof error === 'string' ? error : 'Could not process this file.');
+  } finally {
+    if (token === revision) {
+      busy = false;
+      run.disabled = false;
+    }
+  }
+});

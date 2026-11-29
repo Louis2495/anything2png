@@ -2,13 +2,15 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 
-const assets = new Map([
-  ['/', ['index.html', 'text/html; charset=utf-8']],
-  ['/style.css', ['style.css', 'text/css; charset=utf-8']],
-  ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
-  ['/edges.js', ['edges.js', 'text/javascript; charset=utf-8']],
-  ['/sample.jpg', ['sample.jpg', 'image/jpeg']],
-]);
+const mime = {
+  html: 'text/html; charset=utf-8',
+  css: 'text/css; charset=utf-8',
+  js: 'text/javascript; charset=utf-8',
+  mjs: 'text/javascript; charset=utf-8',
+  jpg: 'image/jpeg',
+  svg: 'image/svg+xml',
+  wasm: 'application/wasm',
+};
 
 const limit = 25 * 1024 * 1024;
 let active = 0;
@@ -81,14 +83,16 @@ createServer(async (request, response) => {
     await decode(request, response);
     return;
   }
-  const entry = assets.get(pathname);
-  if (request.method !== 'GET' || !entry) {
+  const file = pathname === '/' ? '/index.html' : pathname;
+  const isPublic = /^\/public\/(?:[\w@.-]+\/)*[\w@.-]+$/.test(file);
+  if (request.method !== 'GET' || (!isPublic && !['/index.html', '/tools.html'].includes(file))) {
     response.writeHead(404).end();
     return;
   }
   try {
-    const data = await readFile(new URL('./public/' + entry[0], import.meta.url));
-    response.writeHead(200, { 'Content-Type': entry[1] }).end(data);
+    const data = await readFile(new URL('.' + file, import.meta.url));
+    const extension = file.split('.').at(-1);
+    response.writeHead(200, { 'Content-Type': mime[extension] || 'application/octet-stream' }).end(data);
   } catch {
     response.writeHead(404).end();
   }

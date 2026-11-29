@@ -118,13 +118,21 @@ async function openFile(file) {
     } catch {
       const extension = file.name.split('.').pop().toLowerCase();
       const aliases = { tif: 'tiff', j2k: 'jp2', jpf: 'jp2', pbm: 'pnm', pgm: 'pnm', ppm: 'pnm', pam: 'pnm' };
-      const response = await fetch('/decode?format=' + encodeURIComponent(aliases[extension] || extension), {
-        method: 'POST', body: file,
-      });
-      if (!response.ok) throw new Error(await response.text());
-      URL.revokeObjectURL(url);
-      url = URL.createObjectURL(await response.blob());
-      decoded = await loadImage(url);
+      if (['heic', 'heif', 'tif', 'tiff'].includes(extension)) {
+        const { decodeImage } = await import('./vendor/images.js');
+        const blob = await decodeImage(file);
+        URL.revokeObjectURL(url);
+        url = URL.createObjectURL(blob);
+        decoded = await loadImage(url);
+      } else {
+        const response = await fetch(new URL('../decode', import.meta.url).pathname + '?format=' + encodeURIComponent(aliases[extension] || extension), {
+          method: 'POST', body: file,
+        });
+        if (!response.ok) throw new Error('This image format could not be opened.');
+        URL.revokeObjectURL(url);
+        url = URL.createObjectURL(await response.blob());
+        decoded = await loadImage(url);
+      }
     } finally {
       URL.revokeObjectURL(url);
     }
@@ -291,7 +299,7 @@ byId('download-button').addEventListener('click', async () => {
   }
 });
 
-loadImage('/sample.jpg').then(sample => {
+loadImage(new URL('./sample.jpg', import.meta.url)).then(sample => {
   if (!loading) setImage(sample, 'sample.jpg', 'Sample image');
 }).catch(() => {
   if (!loading) status('Choose an image to get started');
