@@ -31,11 +31,10 @@ function fit() {
 }
 new ResizeObserver(fit).observe(stage);
 
-function trace(context, points, width, height, closed = true) {
+function traceStroke(context, points, width, height) {
   context.beginPath();
   context.moveTo(points[0].x * width, points[0].y * height);
   for (const point of points.slice(1)) context.lineTo(point.x * width, point.y * height);
-  if (closed) context.closePath();
 }
 
 function composite(target, original) {
@@ -48,7 +47,8 @@ function composite(target, original) {
   if (regions[0]?.mode !== 'keep') maskContext.fillRect(0, 0, width, height);
   for (const region of regions) {
     maskContext.globalCompositeOperation = region.mode === 'keep' ? 'source-over' : 'destination-out';
-    trace(maskContext, region.points, width, height);
+    traceStroke(maskContext, region.points, width, height);
+    maskContext.closePath();
     maskContext.fill('evenodd');
   }
   context.clearRect(0, 0, width, height);
@@ -70,18 +70,26 @@ function render() {
   ctx.drawImage(result, 0, 0);
   if (preview) return;
   const scale = width / (canvas.getBoundingClientRect().width || width);
-  const visibleRegions = stroke ? [...regions, stroke] : regions;
-  for (const region of visibleRegions) {
-    trace(ctx, region.points, width, height, region !== stroke);
-    ctx.strokeStyle = '#1e261f';
-    ctx.lineWidth = 3.5 * scale;
-    ctx.stroke();
-    ctx.setLineDash([5 * scale, 4 * scale]);
-    ctx.strokeStyle = region.mode === 'keep' ? '#d5f58b' : '#ff9d92';
-    ctx.lineWidth = 2 * scale;
-    ctx.stroke();
-    ctx.setLineDash([]);
+  for (const region of regions) {
+    traceStroke(ctx, region.points, width, height);
+    ctx.closePath();
+    paintOutline(region.mode, scale);
   }
+  if (stroke) {
+    traceStroke(ctx, stroke.points, width, height);
+    paintOutline(stroke.mode, scale);
+  }
+}
+
+function paintOutline(mode, scale) {
+  ctx.strokeStyle = '#1e261f';
+  ctx.lineWidth = 3.5 * scale;
+  ctx.stroke();
+  ctx.setLineDash([5 * scale, 4 * scale]);
+  ctx.strokeStyle = mode === 'keep' ? '#d5f58b' : '#ff9d92';
+  ctx.lineWidth = 2 * scale;
+  ctx.stroke();
+  ctx.setLineDash([]);
 }
 
 function update() {
