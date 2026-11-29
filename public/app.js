@@ -1,4 +1,4 @@
-import { edgeMap, snapPoint } from './edges.js';
+import { edgeMap, snapOutline } from './edges.js?v=continuous-boundary';
 
 const byId = id => document.getElementById(id);
 const canvas = byId('canvas');
@@ -209,7 +209,7 @@ canvas.addEventListener('pointerdown', event => {
   if (!image || preview || stroke || event.button !== 0 || !event.isPrimary) return;
   const rect = canvas.getBoundingClientRect();
   const point = eventPoint(event, rect);
-  const radius = byId('snap').checked ? Math.max(3, Math.min(32, Math.round(9 * canvas.width / rect.width))) : 0;
+  const radius = byId('snap').checked ? Math.max(4, Math.min(56, Math.round(24 * canvas.width / rect.width))) : 0;
   stroke = { mode, points: [], last: point, radius, pointer: event.pointerId };
   canvas.setPointerCapture(event.pointerId);
   addPoint(point);
@@ -230,11 +230,11 @@ canvas.addEventListener('pointerup', event => {
     status('Draw around an area before releasing.');
     return;
   }
-  const points = outline.radius ? outline.points.map(point => {
-    const { width, height } = canvas;
-    const snapped = snapPoint({ x: point.x * width, y: point.y * height }, edges, width, height, outline.radius);
-    return { x: snapped.x / width, y: snapped.y / height };
-  }) : outline.points;
+  const { width, height } = canvas;
+  const points = outline.radius
+    ? snapOutline(outline.points.map(({ x, y }) => ({ x: x * width, y: y * height })),
+      edges, width, height, outline.radius).map(({ x, y }) => ({ x: x / width, y: y / height }))
+    : outline.points;
   commitRegions([...regions, { mode: outline.mode, points }]);
 });
 for (const type of ['pointercancel', 'lostpointercapture']) {
