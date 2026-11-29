@@ -20,8 +20,8 @@
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:image" content="https://louis2495.github.io/anything2png/public/share-card.png">
   <title>Anything2PNG — Image editor</title>
-  <link rel="stylesheet" href="./public/style.css?v=adjust-refit">
-  <script type="module" src="./public/app.js?v=smooth-outlines"></script>
+  <link rel="stylesheet" href="./public/style.css?v=markup-cursor">
+  <script type="module" src="./public/app.js?v=markup-cursor"></script>
 </head>
 <body class="editor-page">
   <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
@@ -63,6 +63,7 @@
           <div id="frame" class="frame" hidden>
             <canvas id="canvas" tabindex="0" aria-label="Image editing canvas"></canvas>
           </div>
+          <span id="markup-cursor" class="markup-cursor" aria-hidden="true" hidden></span>
           <p id="placeholder">Drop an image here or choose Open image.</p>
           <div class="drop-message">Drop your image here</div>
         </div>
@@ -89,10 +90,13 @@
             </div>
           </div>
           <div id="markup-options" class="edit-options" hidden>
-            <select id="markup-tool" aria-label="Markup tool">
-              <option value="brush">Brush</option><option value="eraser">Markup eraser</option><option value="line">Line</option><option value="arrow">Arrow</option>
-              <option value="rectangle">Rectangle</option><option value="ellipse">Ellipse</option><option value="text">Text</option>
-            </select>
+            <div class="markup-tools">
+              <select id="markup-tool" aria-label="Markup tool">
+                <option value="brush">Brush</option><option value="eraser">Eraser</option><option value="line">Line</option><option value="arrow">Arrow</option>
+                <option value="rectangle">Rectangle</option><option value="ellipse">Ellipse</option><option value="text">Text</option>
+              </select>
+              <button id="clear-markup" class="button quiet" type="button" disabled>Clear markup</button>
+            </div>
             <div class="option-row">
               <label>Color <input id="mark-color" type="color" value="#ed554e"></label>
               <label><span id="size-label">Width</span> <input id="mark-size" type="number" min="1" max="500" value="6" required></label>

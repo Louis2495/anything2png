@@ -235,3 +235,31 @@ footer { display: flex; justify-content: space-between; margin: 26px 0; color: v
   .cutout-actions .snap { gap: 4px; }
   .cutout-actions .snap svg { display: none; }
 }
+
+.markup-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+#clear-markup { min-height: 0; padding: 3px 7px; white-space: nowrap; }
+.markup-cursor {
+  position: absolute;
+  z-index: 2;
+  width: var(--cursor-size);
+  height: var(--cursor-size);
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: var(--cursor-color);
+  box-shadow: 0 0 0 1px #101610, 0 0 0 2px #fff;
+  pointer-events: none;
+}
+.stage.show-markup-cursor canvas { cursor: none; }
+.markup-cursor[data-shape=eraser] { background: transparent; outline: 1px dashed #fff; box-shadow: 0 0 0 2px #101610; }
+.markup-cursor[data-shape=text] { width: 2px; min-height: 2px; border-radius: 1px; transform: translateX(-50%); }
+.markup-cursor[data-shape=stroke][data-small]::after {
+  content: "";
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  top: 6px;
+  left: 6px;
+  border-radius: 50%;
+  background: var(--cursor-color);
+  box-shadow: 0 0 0 1px #101610, 0 0 0 2px #fff;
+}

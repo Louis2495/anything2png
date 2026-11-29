@@ -7,6 +7,7 @@ const byId = id => document.getElementById(id);
 const canvas = byId('canvas');
 const ctx = canvas.getContext('2d');
 const stage = byId('stage');
+const markupCursor = byId('markup-cursor');
 const frame = byId('frame');
 const status = message => { byId('status').textContent = message; };
 const source = document.createElement('canvas');
@@ -233,6 +234,7 @@ function update() {
   byId('undo').disabled = !undoStack.length;
   byId('redo').disabled = !redoStack.length;
   byId('reset').disabled = edits === originalEdits;
+  byId('clear-markup').disabled = !edits.marks.length;
   byId('adjust-outline').disabled = !edits.regions.length;
   if (!edits.regions.length) setAdjust(false);
   editorStatus();
@@ -248,6 +250,7 @@ function editorStatus() {
 }
 
 function setView(isPreview) {
+  hideMarkupCursor();
   preview = isPreview;
   stage.classList.toggle('preview', preview);
   byId('edit').setAttribute('aria-pressed', String(!preview));
@@ -350,6 +353,40 @@ function outputPoint(point) {
   return { x: point.x * edits.width / canvas.width, y: point.y * edits.height / canvas.height };
 }
 
+function markupSize() {
+  return Math.max(1, Math.min(500, byId('mark-size').valueAsNumber || 1));
+}
+
+function hideMarkupCursor() {
+  markupCursor.hidden = true;
+  stage.classList.remove('show-markup-cursor');
+}
+
+function positionMarkupCursor(event) {
+  if (!image || preview || editorMode !== 'markup' || event.pointerType === 'touch') {
+    hideMarkupCursor();
+    return;
+  }
+  const bounds = canvas.getBoundingClientRect();
+  if (event.clientX < bounds.left || event.clientX > bounds.right ||
+      event.clientY < bounds.top || event.clientY > bounds.bottom) {
+    hideMarkupCursor();
+    return;
+  }
+  const stageBounds = stage.getBoundingClientRect();
+  const mark = stroke?.kind === 'markup' ? stroke.mark : null;
+  const tool = mark?.tool ?? byId('markup-tool').value;
+  const diameter = (mark?.size ?? markupSize()) * bounds.width / edits.width;
+  markupCursor.dataset.shape = tool === 'text' ? 'text' : tool === 'eraser' ? 'eraser' : 'stroke';
+  markupCursor.toggleAttribute('data-small', diameter < 4);
+  markupCursor.style.left = event.clientX - stageBounds.left - stage.clientLeft + 'px';
+  markupCursor.style.top = event.clientY - stageBounds.top - stage.clientTop + 'px';
+  markupCursor.style.setProperty('--cursor-size', diameter + 'px');
+  markupCursor.style.setProperty('--cursor-color', mark?.color ?? byId('mark-color').value);
+  markupCursor.hidden = false;
+  stage.classList.add('show-markup-cursor');
+}
+
 function createMark(point) {
   const tool = byId('markup-tool').value;
   const { a, b, c, d, e, f } = new DOMMatrix(edits.matrix).inverse();
@@ -358,7 +395,7 @@ function createMark(point) {
     matrix: [a, b, c, d, e, f],
     points: [outputPoint(point)],
     color: byId('mark-color').value,
-    size: Math.max(1, Math.min(500, byId('mark-size').valueAsNumber || 1)),
+    size: markupSize(),
     opacity: Number(byId('mark-opacity').value) / 100,
     fill: byId('mark-fill').checked,
     text: byId('mark-text').value.trim(),
@@ -435,7 +472,11 @@ function trackPointer(event) {
   else points[1] = next;
 }
 
+canvas.addEventListener('pointerenter', positionMarkupCursor);
+canvas.addEventListener('pointerleave', hideMarkupCursor);
+canvas.addEventListener('pointercancel', hideMarkupCursor);
 canvas.addEventListener('pointermove', event => {
+  positionMarkupCursor(event);
   if (stroke?.pointer !== event.pointerId) return;
   const samples = event.getCoalescedEvents?.();
   for (const sample of samples?.length ? samples : [event]) trackPointer(sample);
@@ -551,6 +592,10 @@ function restore(from, to) {
   setCrop(false);
   update();
 }
+
+byId('clear-markup').addEventListener('click', () => {
+  if (edits?.marks.length && !stroke) commit({ ...edits, marks: [] });
+});
 
 byId('undo').addEventListener('click', () => restore(undoStack, redoStack));
 byId('redo').addEventListener('click', () => restore(redoStack, undoStack));
