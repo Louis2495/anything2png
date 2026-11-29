@@ -1,3 +1,4 @@
+import { clipTo, cropEdits, extendEdits, imageLimits, initialEdits, paintMark, rectangle, trace, transformEdits, validSize, worldPoint } from './editor-geometry.js';
 import { edgeMap, snapLiveStroke, snapOutline } from './edges.js?v=live-snap';
 
 const byId = id => document.getElementById(id);
@@ -8,12 +9,21 @@ const frame = byId('frame');
 const status = message => { byId('status').textContent = message; };
 const source = document.createElement('canvas');
 const result = document.createElement('canvas');
+const markup = document.createElement('canvas');
+const draft = document.createElement('canvas');
+const mask = document.createElement('canvas');
+const paddingLayer = document.createElement('canvas');
+const sourceContext = source.getContext('2d', { willReadFrequently: true });
 let image;
 let edges;
 let filename = 'sample.jpg';
 let mode = 'keep';
 let preview = false;
-let regions = [];
+let edits;
+let originalEdits;
+let sourceEdits;
+let editorMode = 'cutout';
+let cropActive = false;
 const undoStack = [];
 const redoStack = [];
 let stroke;
@@ -31,53 +41,136 @@ function fit() {
 }
 new ResizeObserver(fit).observe(stage);
 
-function traceStroke(context, points, width, height) {
-  context.beginPath();
-  context.moveTo(points[0].x * width, points[0].y * height);
-  for (const point of points.slice(1)) context.lineTo(point.x * width, point.y * height);
+function withWorld(context, paint) {
+  const { width, height } = context.canvas;
+  context.save();
+  context.scale(width / edits.width, height / edits.height);
+  context.transform(...edits.matrix);
+  paint();
+  context.restore();
 }
 
-function composite(target, original) {
-  const { width, height } = target;
-  const context = target.getContext('2d');
-  const mask = document.createElement('canvas');
-  mask.width = width;
-  mask.height = height;
+function paintSource(context) {
+  withWorld(context, () => {
+    clipTo(context, edits.clip);
+    const [brightness, contrast, saturation] = edits.filters;
+    if (brightness !== 100 || contrast !== 100 || saturation !== 100) {
+      context.filter = `brightness(${brightness}%) contrast(${contrast}%) saturate(${saturation}%)`;
+    }
+    context.drawImage(image, 0, 0);
+  });
+}
+
+function maskLayer(context, offset = 0) {
+  if (offset === edits.regions.length) return;
+  const { width, height } = context.canvas;
+  if (mask.width !== width) mask.width = width;
+  if (mask.height !== height) mask.height = height;
   const maskContext = mask.getContext('2d');
-  if (regions[0]?.mode !== 'keep') maskContext.fillRect(0, 0, width, height);
-  for (const region of regions) {
-    maskContext.globalCompositeOperation = region.mode === 'keep' ? 'source-over' : 'destination-out';
-    traceStroke(maskContext, region.points, width, height);
-    maskContext.closePath();
-    maskContext.fill('evenodd');
-  }
-  context.clearRect(0, 0, width, height);
-  context.drawImage(original, 0, 0, width, height);
+  maskContext.clearRect(0, 0, width, height);
+  if (offset || edits.regions[0].mode !== 'keep') maskContext.fillRect(0, 0, width, height);
+  withWorld(maskContext, () => {
+    for (let i = offset; i < edits.regions.length; i++) {
+      const region = edits.regions[i];
+      maskContext.globalCompositeOperation = region.mode === 'keep' ? 'source-over' : 'destination-out';
+      trace(maskContext, region.points);
+      maskContext.closePath();
+      maskContext.fill('evenodd');
+    }
+  });
   context.globalCompositeOperation = 'destination-in';
   context.drawImage(mask, 0, 0);
   context.globalCompositeOperation = 'source-over';
+}
+
+function paintPadding(context, pads) {
+  withWorld(context, () => {
+    for (const pad of pads) {
+      context.fillStyle = pad.color;
+      context.fillRect(pad.x, pad.y, pad.width, pad.height);
+    }
+  });
+}
+
+function composite(target, cachedSource) {
+  const { width, height } = target;
+  const context = target.getContext('2d');
+  context.clearRect(0, 0, width, height);
+  if (cachedSource) context.drawImage(cachedSource, 0, 0);
+  else paintSource(context);
+  maskLayer(context);
+  context.globalCompositeOperation = 'destination-over';
+  // Margins added after a cutout stay visible until edited by another cutout.
+  const groups = new Map();
+  for (const pad of edits.padding) {
+    if (!groups.has(pad.regionOffset)) groups.set(pad.regionOffset, []);
+    groups.get(pad.regionOffset).push(pad);
+  }
+  for (const [offset, pads] of groups) {
+    if (offset === edits.regions.length) {
+      paintPadding(context, pads);
+      continue;
+    }
+    if (paddingLayer.width !== width) paddingLayer.width = width;
+    if (paddingLayer.height !== height) paddingLayer.height = height;
+    const paddingContext = paddingLayer.getContext('2d');
+    paddingContext.clearRect(0, 0, width, height);
+    paintPadding(paddingContext, pads);
+    maskLayer(paddingContext, offset);
+    context.drawImage(paddingLayer, 0, 0);
+  }
+  context.globalCompositeOperation = 'source-over';
+}
+
+function renderMarkup(target) {
+  const context = target.getContext('2d');
+  context.clearRect(0, 0, target.width, target.height);
+  withWorld(context, () => {
+    for (const mark of edits.marks) paintMark(context, mark);
+  });
 }
 
 function render() {
   if (!image) return;
   const { width, height } = canvas;
   ctx.clearRect(0, 0, width, height);
-  if (!preview && regions.length) {
+  const showCutout = !preview && editorMode === 'cutout';
+  if (showCutout && edits.regions.length) {
     ctx.globalAlpha = .22;
     ctx.drawImage(source, 0, 0);
     ctx.globalAlpha = 1;
   }
   ctx.drawImage(result, 0, 0);
+  if (!preview && stroke?.kind === 'markup') {
+    const context = draft.getContext('2d');
+    context.clearRect(0, 0, width, height);
+    context.drawImage(markup, 0, 0);
+    withWorld(context, () => paintMark(context, stroke.mark));
+    ctx.drawImage(draft, 0, 0);
+  } else ctx.drawImage(markup, 0, 0);
   if (preview) return;
   const scale = width / (canvas.getBoundingClientRect().width || width);
-  for (const region of regions) {
-    traceStroke(ctx, region.points, width, height);
-    ctx.closePath();
-    paintOutline(region.mode, scale);
+  if (showCutout) {
+    const matrix = new DOMMatrix(edits.matrix);
+    const project = point => {
+      const p = matrix.transformPoint(point);
+      return { x: p.x * width / edits.width, y: p.y * height / edits.height };
+    };
+    for (const region of edits.regions) {
+      trace(ctx, region.points.map(project));
+      ctx.closePath();
+      paintOutline(region.mode, scale);
+    }
+    if (stroke?.kind === 'cutout') {
+      trace(ctx, stroke.snapped || stroke.points);
+      paintOutline(stroke.mode, scale);
+    }
   }
-  if (stroke) {
-    traceStroke(ctx, stroke.snapped || stroke.points, 1, 1);
-    paintOutline(stroke.mode, scale);
+  if (stroke?.kind === 'crop') {
+    const box = rectangle(stroke.start, stroke.end);
+    ctx.beginPath();
+    ctx.rect(box.x, box.y, box.width, box.height);
+    paintOutline('keep', scale);
   }
 }
 
@@ -93,13 +186,39 @@ function paintOutline(mode, scale) {
 }
 
 function update() {
+  const { width, height } = edits;
+  const scale = Math.min(1, 1100 / Math.max(width, height));
+  const displayWidth = Math.max(1, Math.round(width * scale));
+  const displayHeight = Math.max(1, Math.round(height * scale));
+  for (const layer of [canvas, source, result, markup, draft]) {
+    if (layer.width !== displayWidth) layer.width = displayWidth;
+    if (layer.height !== displayHeight) layer.height = displayHeight;
+  }
+  if (!sourceEdits || sourceEdits.width !== width || sourceEdits.height !== height || sourceEdits.matrix !== edits.matrix ||
+      sourceEdits.clip !== edits.clip || sourceEdits.filters !== edits.filters) {
+    sourceContext.clearRect(0, 0, displayWidth, displayHeight);
+    paintSource(sourceContext);
+    edges = edgeMap(sourceContext.getImageData(0, 0, displayWidth, displayHeight).data, displayWidth, displayHeight);
+    sourceEdits = edits;
+  }
   composite(result, source);
+  renderMarkup(markup);
+  fit();
   render();
+  byId('dimensions').textContent = width + ' × ' + height + ' px';
   byId('undo').disabled = !undoStack.length;
   byId('redo').disabled = !redoStack.length;
-  byId('reset').disabled = !regions.length;
-  const count = regions.length;
-  status(count ? count + (count === 1 ? ' region selected' : ' regions selected') : 'Draw to select a region');
+  byId('reset').disabled = edits === originalEdits;
+  editorStatus();
+}
+
+function editorStatus() {
+  const count = edits?.regions.length || 0;
+  const message = editorMode === 'cutout'
+    ? (count ? count + (count === 1 ? ' region selected' : ' regions selected') : 'Draw to select a region')
+    : editorMode === 'markup' ? (byId('markup-tool').value === 'text' ? 'Enter text, then tap to place it' : 'Draw on the image')
+      : cropActive ? 'Drag a box to crop' : 'Choose a canvas tool';
+  status(message);
 }
 
 function setView(isPreview) {
@@ -155,29 +274,21 @@ async function openFile(file) {
 
 function setImage(decoded, name, label = name) {
   const { naturalWidth: width, naturalHeight: height } = decoded;
-  if (!width || !height || width > 8192 || height > 8192 || width * height > 40_000_000) {
-    throw new Error('Choose an image within 8,192 pixels per side and 40 megapixels.');
-  }
+  if (!validSize(width, height)) throw new Error(imageLimits);
   image = decoded;
   filename = name;
-  regions = [];
+  edits = originalEdits = initialEdits(width, height);
+  sourceEdits = null;
   undoStack.length = 0;
   redoStack.length = 0;
   stroke = undefined;
-  const scale = Math.min(1, 1100 / Math.max(width, height));
-  canvas.width = source.width = result.width = Math.max(1, Math.round(width * scale));
-  canvas.height = source.height = result.height = Math.max(1, Math.round(height * scale));
-  const sourceContext = source.getContext('2d', { willReadFrequently: true });
-  sourceContext.drawImage(image, 0, 0, source.width, source.height);
-  edges = edgeMap(sourceContext.getImageData(0, 0, source.width, source.height).data, source.width, source.height);
+  if (cropActive) setCrop(false);
   byId('name').textContent = label;
-  byId('dimensions').textContent = width + ' × ' + height + ' px';
   byId('placeholder').hidden = true;
   byId('download-button').disabled = false;
   frame.hidden = false;
-  fit();
-  setView(false);
   update();
+  setView(false);
 }
 
 function eventPoint(event, rect) {
@@ -208,37 +319,111 @@ function extendStroke(event) {
   stroke.last = point;
 }
 
+function outputPoint(point) {
+  return { x: point.x * edits.width / canvas.width, y: point.y * edits.height / canvas.height };
+}
+
+function createMark(point) {
+  const tool = byId('markup-tool').value;
+  const { a, b, c, d, e, f } = new DOMMatrix(edits.matrix).inverse();
+  return {
+    tool,
+    matrix: [a, b, c, d, e, f],
+    points: [outputPoint(point)],
+    color: byId('mark-color').value,
+    size: Math.max(1, Math.min(500, byId('mark-size').valueAsNumber || 1)),
+    opacity: Number(byId('mark-opacity').value) / 100,
+    fill: byId('mark-fill').checked,
+    text: byId('mark-text').value.trim(),
+    font: byId('mark-font').value,
+  };
+}
+
 canvas.addEventListener('pointerdown', event => {
   if (!image || preview || stroke || event.button !== 0 || !event.isPrimary) return;
   const rect = canvas.getBoundingClientRect();
   const point = eventPoint(event, rect);
-  const radius = byId('snap').checked ? Math.max(4, Math.min(56, Math.round(24 * canvas.width / rect.width))) : 0;
-  stroke = { mode, points: [], snapped: radius ? [] : null, last: point, radius, pointer: event.pointerId };
+  if (editorMode === 'canvas') {
+    if (!cropActive) return;
+    stroke = { kind: 'crop', pointer: event.pointerId, start: point, end: point };
+  } else if (editorMode === 'markup') {
+    const mark = createMark(point);
+    if (mark.tool === 'text') {
+      if (!mark.text) {
+        byId('mark-text').focus();
+        return;
+      }
+      commit({ ...edits, marks: [...edits.marks, mark] });
+      return;
+    }
+    stroke = { kind: 'markup', pointer: event.pointerId, mark };
+  } else {
+    const radius = byId('snap').checked ? Math.max(4, Math.min(56, Math.round(24 * canvas.width / rect.width))) : 0;
+    stroke = { kind: 'cutout', mode, points: [], snapped: radius ? [] : null, last: point, radius, pointer: event.pointerId };
+    addPoint(point);
+  }
+  canvas.focus({ preventScroll: true });
   canvas.setPointerCapture(event.pointerId);
-  addPoint(point);
   render();
 });
+
+function trackPointer(event) {
+  if (stroke.kind === 'cutout') {
+    extendStroke(event);
+    return;
+  }
+  const point = eventPoint(event, canvas.getBoundingClientRect());
+  if (stroke.kind === 'crop') {
+    stroke.end = point;
+    return;
+  }
+  const { points, tool } = stroke.mark;
+  const next = outputPoint(point);
+  const last = points.at(-1);
+  if (next.x === last.x && next.y === last.y) return;
+  if (tool === 'brush' || tool === 'eraser') points.push(next);
+  else points[1] = next;
+}
+
 canvas.addEventListener('pointermove', event => {
   if (stroke?.pointer !== event.pointerId) return;
-  extendStroke(event);
+  const samples = event.getCoalescedEvents?.();
+  for (const sample of samples?.length ? samples : [event]) trackPointer(sample);
   render();
 });
 canvas.addEventListener('pointerup', event => {
   if (stroke?.pointer !== event.pointerId) return;
-  extendStroke(event);
-  const outline = stroke;
+  trackPointer(event);
+  const gesture = stroke;
   stroke = undefined;
-  if (outline.points.length < 3) {
+  if (gesture.kind === 'markup') {
+    const { mark } = gesture;
+    if (mark.points.length > 1 || mark.tool === 'brush' || mark.tool === 'eraser') {
+      commit({ ...edits, marks: [...edits.marks, mark] });
+    } else render();
+    return;
+  }
+  if (gesture.kind === 'crop') {
+    const start = outputPoint(gesture.start);
+    const end = outputPoint(gesture.end);
+    const round = ({ x, y }) => ({ x: Math.round(x), y: Math.round(y) });
+    const box = rectangle(round(start), round(end));
+    if (box.width >= 1 && box.height >= 1) {
+      setCrop(false);
+      commit(cropEdits(edits, box));
+    } else render();
+    return;
+  }
+  if (gesture.points.length < 3) {
     render();
     status('Draw around an area before releasing.');
     return;
   }
-  const { width, height } = canvas;
-  const completed = outline.radius
-    ? snapOutline(outline.points, edges, width, height, outline.radius)
-    : outline.points;
-  const points = completed.map(({ x, y }) => ({ x: x / width, y: y / height }));
-  commitRegions([...regions, { mode: outline.mode, points }]);
+  const completed = gesture.radius
+    ? snapOutline(gesture.points, edges, canvas.width, canvas.height, gesture.radius)
+    : gesture.points;
+  const points = completed.map(point => worldPoint(outputPoint(point), edits));
+  commit({ ...edits, regions: [...edits.regions, { mode: gesture.mode, points }] });
 });
 for (const type of ['pointercancel', 'lostpointercapture']) {
   canvas.addEventListener(type, event => {
@@ -283,35 +468,37 @@ for (const name of ['keep', 'remove']) {
 }
 byId('edit').addEventListener('click', () => setView(false));
 byId('preview').addEventListener('click', () => setView(true));
-function commitRegions(next) {
-  undoStack.push(regions);
+function commit(next) {
+  undoStack.push(edits);
   redoStack.length = 0;
-  regions = next;
+  edits = next;
   update();
 }
 
-function restoreRegions(from, to) {
+function restore(from, to) {
   if (!from.length || stroke) return;
-  to.push(regions);
-  regions = from.pop();
+  to.push(edits);
+  edits = from.pop();
+  setCrop(false);
   update();
 }
 
-const undo = () => restoreRegions(undoStack, redoStack);
-const redo = () => restoreRegions(redoStack, undoStack);
-byId('undo').addEventListener('click', undo);
-byId('redo').addEventListener('click', redo);
+byId('undo').addEventListener('click', () => restore(undoStack, redoStack));
+byId('redo').addEventListener('click', () => restore(redoStack, undoStack));
 byId('reset').addEventListener('click', () => {
-  if (regions.length && !stroke) commitRegions([]);
+  if (image && edits !== originalEdits && !stroke) {
+    setCrop(false);
+    commit(originalEdits);
+  }
 });
 document.addEventListener('keydown', event => {
-  if (event.defaultPrevented || !event.ctrlKey || event.altKey || event.metaKey || event.shiftKey ||
+  if (byId('canvas-dialog').open || event.defaultPrevented || !event.ctrlKey || event.altKey || event.metaKey || event.shiftKey ||
       event.target.closest?.('input, textarea, select, [contenteditable]')) return;
   const key = event.key.toLowerCase();
   if (key === 'z' || key === 'y') {
     event.preventDefault();
-    if (key === 'z') undo();
-    else redo();
+    if (key === 'z') restore(undoStack, redoStack);
+    else restore(redoStack, undoStack);
   }
 });
 byId('format').addEventListener('change', event => {
@@ -324,9 +511,18 @@ byId('download-button').addEventListener('click', async () => {
   const name = filename.replace(/\.[^.]*$/, '');
   try {
     const output = document.createElement('canvas');
-    output.width = image.naturalWidth;
-    output.height = image.naturalHeight;
-    composite(output, image);
+    output.width = edits.width;
+    output.height = edits.height;
+    composite(output);
+    if (edits.regions.length) mask.width = mask.height = 0;
+    paddingLayer.width = paddingLayer.height = 0;
+    if (edits.marks.length) {
+      const overlay = document.createElement('canvas');
+      overlay.width = output.width;
+      overlay.height = output.height;
+      renderMarkup(overlay);
+      output.getContext('2d').drawImage(overlay, 0, 0);
+    }
     if (format === 'jpeg') {
       const context = output.getContext('2d');
       context.globalCompositeOperation = 'destination-over';
@@ -347,8 +543,137 @@ byId('download-button').addEventListener('click', async () => {
   }
 });
 
-loadImage(new URL('./sample.jpg', import.meta.url)).then(sample => {
-  if (!loading) setImage(sample, 'sample.jpg', 'Sample image');
-}).catch(() => {
-  if (!loading) status('Choose an image to get started');
+function setCrop(active) {
+  cropActive = active;
+  byId('crop-image').setAttribute('aria-pressed', String(active));
+  if (active) setView(false);
+  editorStatus();
+}
+
+for (const button of document.querySelectorAll('[data-editor-mode]')) {
+  button.addEventListener('click', () => {
+    if (stroke) return;
+    editorMode = button.dataset.editorMode;
+    for (const item of document.querySelectorAll('[data-editor-mode]')) {
+      const selected = item === button;
+      item.setAttribute('aria-pressed', String(selected));
+      byId(item.dataset.editorMode + '-options').hidden = !selected;
+    }
+    setCrop(false);
+    setView(false);
+  });
+}
+byId('markup-tool').addEventListener('change', event => {
+  const tool = event.target.value;
+  byId('mark-fill-option').hidden = !['rectangle', 'ellipse'].includes(tool);
+  byId('text-options').hidden = tool !== 'text';
+  byId('size-label').textContent = tool === 'text' ? 'Size' : 'Width';
+  if (tool === 'text' && byId('mark-size').valueAsNumber < 12) byId('mark-size').value = '24';
+  setView(false);
+  editorStatus();
 });
+
+const canvasDialog = byId('canvas-dialog');
+let applyCanvas;
+function canvasOptions(title, fields, apply) {
+  if (!image || stroke) return;
+  applyCanvas = apply;
+  byId('canvas-dialog-title').textContent = title;
+  byId('canvas-error').textContent = '';
+  byId('canvas-fields').replaceChildren(...fields.map(({ name, label, value, min = 0, max = 8192, options, type }) => {
+    const wrapper = document.createElement('label');
+    wrapper.textContent = label;
+    const control = document.createElement(options ? 'select' : 'input');
+    control.name = name;
+    if (options) {
+      for (const [key, text] of options) control.add(new Option(text, key));
+    } else {
+      control.type = type || 'number';
+      if (control.type === 'number') {
+        control.min = min;
+        control.max = max;
+        control.required = true;
+      }
+    }
+    control.value = value;
+    wrapper.append(control);
+    return wrapper;
+  }));
+  canvasDialog.showModal();
+}
+byId('canvas-form').addEventListener('submit', event => {
+  event.preventDefault();
+  try {
+    const next = applyCanvas(Object.fromEntries(new FormData(event.currentTarget)));
+    canvasDialog.close();
+    if (next !== edits) commit(next);
+  } catch (error) {
+    byId('canvas-error').textContent = error.message;
+  }
+});
+byId('cancel-canvas').addEventListener('click', () => canvasDialog.close());
+
+byId('expand-image').addEventListener('click', () => {
+  canvasOptions('Extend canvas', [
+    ...['top', 'right', 'bottom', 'left'].map(name => ({ name, label: name[0].toUpperCase() + name.slice(1) + ' (px)', value: 0 })),
+    { name: 'fill', label: 'Fill', value: 'white', options: [['white', 'White'], ['transparent', 'Transparent'], ['color', 'Custom color']] },
+    { name: 'color', label: 'Custom color', value: '#ffffff', type: 'color' },
+  ], ({ fill, color, ...values }) => {
+    const sides = Object.fromEntries(Object.entries(values).map(([side, amount]) => [side, Number(amount)]));
+    if (!Object.values(sides).some(Boolean)) return edits;
+    return extendEdits(edits, sides, fill === 'transparent' ? null : fill === 'color' ? color : '#fff');
+  });
+});
+byId('resize-image').addEventListener('click', () => {
+  canvasOptions('Resize image', [
+    { name: 'width', label: 'Width (px)', value: edits?.width, min: 1 },
+    { name: 'height', label: 'Height (px)', value: edits?.height, min: 1 },
+  ], values => {
+    const width = Number(values.width);
+    const height = Number(values.height);
+    return width === edits.width && height === edits.height ? edits
+      : transformEdits(edits, width, height, [width / edits.width, 0, 0, height / edits.height, 0, 0]);
+  });
+});
+byId('adjust-image').addEventListener('click', () => {
+  canvasOptions('Adjust color', ['Brightness', 'Contrast', 'Saturation'].map((label, i) => ({
+    name: label, label: label + ' (%)', value: edits?.filters[i], max: 250,
+  })), values => {
+    const filters = Object.values(values).map(Number);
+    return filters.every((value, i) => value === edits.filters[i]) ? edits : { ...edits, filters };
+  });
+});
+byId('crop-image').addEventListener('click', () => { if (image && !stroke) setCrop(!cropActive); });
+for (const [id, transform] of Object.entries({
+  'rotate-image': ({ width, height }) => transformEdits(edits, height, width, [0, 1, -1, 0, height, 0]),
+  'flip-horizontal': ({ width, height }) => transformEdits(edits, width, height, [-1, 0, 0, 1, width, 0]),
+  'flip-vertical': ({ width, height }) => transformEdits(edits, width, height, [1, 0, 0, -1, 0, height]),
+})) {
+  byId(id).addEventListener('click', () => { if (image && !stroke) commit(transform(edits)); });
+}
+
+async function openInitialImage() {
+  const url = new URL(location.href);
+  const id = url.searchParams.get('edit');
+  if (id) {
+    url.searchParams.delete('edit');
+    history.replaceState(history.state, '', url);
+    try {
+      const { receiveEditorImage } = await import('./image-handoff.js');
+      const file = await receiveEditorImage(id);
+      if (file && !loading) {
+        await openFile(file);
+        return;
+      }
+    } catch {
+      // The regular file picker is still available if storage is unavailable.
+    }
+  }
+  try {
+    const sample = await loadImage(new URL('./sample.jpg', import.meta.url));
+    if (!loading) setImage(sample, 'sample.jpg', 'Sample image');
+  } catch {
+    if (!loading) status('Choose an image to get started');
+  }
+}
+openInitialImage();

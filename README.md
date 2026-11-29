@@ -4,8 +4,8 @@
 
 ## Use it
 
-- **Images** — Convert browser-supported images, HEIC, and TIFF to PNG, JPEG, WebP, ICO, or BMP. The PNG editor supports edge-snapped keep and remove regions, preview, and transparent exports. Outlines follow nearby edges as you draw. Use Ctrl+Z to undo and Ctrl+Y to redo.
-- **PDF** — Merge, split, reorder, rotate, crop, redact, compare, compress, flatten, and rebuild PDFs. Add text, page numbers, watermarks, and visible signatures. Fill interactive forms, set or remove a known password, extract text or images, scan images, run OCR, or present a PDF.
+- **Images** — Convert browser-supported images, HEIC, and TIFF to PNG, JPEG, WebP, ICO, or BMP. Use the image editor for live-snapped cutouts, brush strokes, shapes, text, and markup erasing. Extend any side with white, transparent, or custom-colored space. Crop, rotate, flip, resize, or adjust brightness, contrast, and saturation. Preview the result and export it at the edited dimensions. Use Ctrl+Z to undo and Ctrl+Y to redo.
+- **PDF** — Open Edit PDF and select an action. Apply several edits to the same PDF, then download it. Merge, split, reorder, rotate, crop, redact, compare, compress, flatten, and rebuild PDFs. Add text, page numbers, watermarks, and visible signatures. Fill interactive forms, set or remove a known password, extract text or images, scan images, run OCR, or present a PDF.
 - **Media** — Convert between common video and audio formats, export GIFs, extract audio, and read text aloud with your browser's voices.
 - **Documents** — Convert DOCX, TXT, HTML, Markdown, EPUB, XLSX, CSV, JSON, XML, and PPTX. Export PDFs to DOCX, XLSX, PPTX, HTML, EPUB, and TXT.
 - **Archives** — Create ZIP or TAR archives, extract common archives including RAR, convert archives, and identify file types from their contents.

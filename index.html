@@ -20,8 +20,8 @@
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:image" content="https://louis2495.github.io/anything2png/public/share-card.png">
   <title>Anything2PNG — Image editor</title>
-  <link rel="stylesheet" href="./public/style.css?v=live-snap">
-  <script type="module" src="./public/app.js?v=live-snap"></script>
+  <link rel="stylesheet" href="./public/style.css?v=image-editing">
+  <script type="module" src="./public/app.js?v=image-editing"></script>
 </head>
 <body class="editor-page">
   <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
@@ -34,6 +34,8 @@
     <symbol id="undo-icon" viewBox="0 0 24 24"><path d="m9 14-5-5 5-5M4 9h11a5 5 0 1 1 0 10h-3"/></symbol>
     <symbol id="redo-icon" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5m5 5H9a5 5 0 1 0 0 10h3"/></symbol>
     <symbol id="reset-icon" viewBox="0 0 24 24"><path d="M4 11a8 8 0 1 1 2 7m-2-7V5m0 6h6"/></symbol>
+    <symbol id="draw-icon" viewBox="0 0 24 24"><path d="m4 16 12-12 4 4L8 20H4zm10-10 4 4M4 20h16"/></symbol>
+    <symbol id="canvas-icon" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5m8-6v6m-3-3h6"/></symbol>
     <symbol id="spark" viewBox="0 0 24 24"><path d="M12 2c1.4 6.4 3.6 8.6 10 10-6.4 1.4-8.6 3.6-10 10-1.4-6.4-3.6-8.6-10-10 6.4-1.4 8.6-3.6 10-10Z"/></symbol>
   </svg>
   <header class="site-header">
@@ -46,7 +48,7 @@
   <main>
     <div class="intro">
       <h1>Convert &amp; cut out.</h1>
-      <p>Open an image, trace what you want to keep or remove, and export it in your format.</p>
+      <p>Cut out, mark up, and resize images. Export in your format.</p>
     </div>
     <div class="workspace">
       <section class="editor card" aria-label="Image canvas">
@@ -59,7 +61,7 @@
         </div>
         <div class="stage" id="stage">
           <div id="frame" class="frame" hidden>
-            <canvas id="canvas" aria-label="Image. Draw a closed outline to keep or remove a region."></canvas>
+            <canvas id="canvas" tabindex="0" aria-label="Image editing canvas"></canvas>
           </div>
           <p id="placeholder">Drop an image here or choose Open image.</p>
           <div class="drop-message">Drop your image here</div>
@@ -71,13 +73,43 @@
       </section>
       <aside class="controls">
         <section class="card panel">
-          <h2>Selection tools</h2>
-          <p class="hint">Draw an outline around a region.</p>
+          <div class="editor-modes segmented" aria-label="Editing tools">
+            <button data-editor-mode="cutout" aria-pressed="true"><svg><use href="#keep-icon"/></svg> Cutout</button>
+            <button data-editor-mode="markup" aria-pressed="false"><svg><use href="#draw-icon"/></svg> Markup</button>
+            <button data-editor-mode="canvas" aria-pressed="false"><svg><use href="#canvas-icon"/></svg> Canvas</button>
+          </div>
+          <div id="cutout-options">
           <div class="tool-list">
             <button class="tool" id="keep" aria-pressed="true"><span class="tool-icon"><svg><use href="#keep-icon"/></svg></span><span><strong>Keep region</strong><small>Preserve the area inside</small></span></button>
             <button class="tool" id="remove" aria-pressed="false"><span class="tool-icon"><svg><use href="#remove-icon"/></svg></span><span><strong>Remove region</strong><small>Make the area inside transparent</small></span></button>
           </div>
           <label class="snap"><svg><use href="#spark"/></svg><span><strong>Edge snapping</strong><small>Follow edges as you draw</small></span><input id="snap" type="checkbox" checked><span class="switch" aria-hidden="true"></span></label>
+          </div>
+          <div id="markup-options" class="edit-options" hidden>
+            <select id="markup-tool" aria-label="Markup tool">
+              <option value="brush">Brush</option><option value="eraser">Markup eraser</option><option value="line">Line</option><option value="arrow">Arrow</option>
+              <option value="rectangle">Rectangle</option><option value="ellipse">Ellipse</option><option value="text">Text</option>
+            </select>
+            <div class="option-row">
+              <label>Color <input id="mark-color" type="color" value="#ed554e"></label>
+              <label><span id="size-label">Width</span> <input id="mark-size" type="number" min="1" max="500" value="6" required></label>
+              <label>Opacity <input id="mark-opacity" type="range" min="10" max="100" value="100"></label>
+            </div>
+            <label id="mark-fill-option" hidden><input id="mark-fill" type="checkbox"> Solid fill</label>
+            <div id="text-options" class="option-row" hidden>
+              <input id="mark-text" type="text" placeholder="Text to place" aria-label="Text to place" maxlength="240">
+              <select id="mark-font" aria-label="Font"><option value="sans-serif">Sans</option><option value="serif">Serif</option><option value="monospace">Mono</option></select>
+            </div>
+          </div>
+          <div id="canvas-options" class="edit-options canvas-options" hidden>
+            <button id="expand-image" class="button quiet" type="button"><svg><use href="#canvas-icon"/></svg> Extend</button>
+            <button id="crop-image" class="button quiet" type="button" aria-pressed="false">Crop</button>
+            <button id="resize-image" class="button quiet" type="button">Resize</button>
+            <button id="rotate-image" class="button quiet" type="button">Rotate ↻</button>
+            <button id="flip-horizontal" class="button quiet" type="button">Flip ↔</button>
+            <button id="flip-vertical" class="button quiet" type="button">Flip ↕</button>
+            <button id="adjust-image" class="button quiet" type="button">Adjust</button>
+          </div>
           <div class="history">
             <button id="undo" class="button quiet" aria-keyshortcuts="Control+Z" disabled><svg><use href="#undo-icon"/></svg> Undo <kbd>Ctrl+Z</kbd></button>
             <button id="redo" class="button quiet" aria-keyshortcuts="Control+Y" disabled><svg><use href="#redo-icon"/></svg> Redo <kbd>Ctrl+Y</kbd></button>
@@ -93,5 +125,16 @@
       </aside>
     </div>
   </main>
+  <dialog id="canvas-dialog" class="canvas-dialog" aria-labelledby="canvas-dialog-title">
+    <form id="canvas-form">
+      <h2 id="canvas-dialog-title"></h2>
+      <div id="canvas-fields"></div>
+      <p id="canvas-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button id="cancel-canvas" class="button quiet" type="button">Cancel</button>
+        <button class="button primary" type="submit">Apply</button>
+      </div>
+    </form>
+  </dialog>
 </body>
 </html>

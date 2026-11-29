@@ -43,3 +43,5 @@ dialog::backdrop { background: #20282080; }
 .organizer-grid canvas { width: auto; height: 82px; max-width: 100%; object-fit: contain; cursor: default; touch-action: auto; }
 .page-buttons { display: flex; gap: 2px; }
 .page-buttons button { min-height: 26px; width: 26px; padding: 2px; }
+#pdf-action-label { margin-bottom: 10px; }
+#edit-selected-image { margin-bottom: 8px; }

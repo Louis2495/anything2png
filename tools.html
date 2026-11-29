@@ -21,8 +21,8 @@
   <meta name="twitter:image" content="https://louis2495.github.io/anything2png/public/share-card.png">
   <title>File toolkit — Anything2PNG</title>
   <link rel="stylesheet" href="./public/style.css?v=live-snap">
-  <link rel="stylesheet" href="./public/toolkit.css">
-  <script type="module" src="./public/toolkit.js"></script>
+  <link rel="stylesheet" href="./public/toolkit.css?v=pdf-editor">
+  <script type="module" src="./public/toolkit.js?v=pdf-editor"></script>
 </head>
 <body>
   <header class="site-header">
@@ -45,12 +45,14 @@
   <dialog id="tool-dialog" aria-labelledby="tool-title">
     <form id="tool-form">
       <header class="dialog-header"><span id="tool-icon" class="category-icon"></span><h2 id="tool-title"></h2><button type="button" id="close-tool" class="button quiet icon-button" aria-label="Close" data-icon="close"></button></header>
+      <label id="pdf-action-label" class="option" hidden>PDF action <select id="pdf-action"><option value="" disabled>Choose an action</option></select></label>
       <p id="tool-hint" class="hint" hidden></p>
       <label class="drop-zone" id="tool-drop" for="tool-files">
         <span data-icon="upload"></span><strong>Choose files</strong><small>or drop them here</small>
       </label>
       <input id="tool-files" type="file" class="visually-hidden">
       <ol id="file-list"></ol>
+      <button id="edit-selected-image" class="button nav-link" type="button" hidden><span data-icon="edit"></span> Edit image</button>
       <div id="tool-options"></div>
       <div id="tool-result" aria-live="polite"></div>
       <div class="dialog-actions">

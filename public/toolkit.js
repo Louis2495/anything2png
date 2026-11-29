@@ -1,4 +1,4 @@
-import { categories, findConversion, tools } from './catalog.js';
+import { categories, findConversion, pdfActions, pdfActionGroups, pdfEditor, toolkitCards } from './catalog.js?v=pdf-editor';
 import { icon } from './icons.js';
 
 const byId = id => document.getElementById(id);
@@ -9,6 +9,13 @@ const status = byId('tool-status');
 const result = byId('tool-result');
 const download = byId('download-result');
 const run = byId('run-tool');
+const pdfAction = byId('pdf-action');
+const imageHandoff = byId('edit-selected-image');
+const pdfOutputActions = new Set(['rotate', 'organize', 'crop', 'merge', 'number', 'edit', 'sign', 'form', 'watermark',
+  'unwatermark', 'redact', 'ocr', 'compress', 'flatten', 'repair', 'protect', 'unlock']);
+let inPdfEditor = false;
+let workingPdf;
+let workingName;
 let category = 'all';
 let active;
 let files = [];
@@ -27,6 +34,8 @@ function clearResult() {
   for (const url of urls) URL.revokeObjectURL(url);
   urls = [];
   download.hidden = true;
+  if (workingPdf) showDownload(workingPdf);
+
 }
 
 function iconButton(name, label, handler) {
@@ -44,18 +53,24 @@ function renderGrid() {
   const search = byId('search').value.trim().toLowerCase();
   const query = search.split(/\s+/).filter(Boolean);
   const conversion = findConversion(search);
-  const matches = tools.filter(tool => {
+  const matchesText = tool => {
     const terms = [tool.label, tool.keywords, ...tool.options.flatMap(value => value.values || [])].join(' ').toLowerCase();
-    return (category === 'all' || category === tool.category) &&
-      (conversion ? tool.id === conversion.id : query.every(word => /^(to|from|and)$/.test(word) || terms.includes(word)));
-  });
+    return conversion ? tool.id === conversion.id : query.every(word => /^(to|from|and)$/.test(word) || terms.includes(word));
+  };
+  const matchingAction = query.length && [...pdfActions.values()].find(matchesText);
+  const matches = toolkitCards.filter(tool => (category === 'all' || category === tool.category) &&
+    (matchesText(tool) || (tool === pdfEditor && matchingAction)));
   byId('tool-grid').replaceChildren(...matches.map(tool => {
     const button = document.createElement('button');
     button.className = 'card tool-card';
     button.dataset.category = tool.category;
     button.innerHTML = '<span class="category-icon">' + icon(tool.icon) + '</span><strong></strong>';
     button.querySelector('strong').textContent = tool.label;
-    button.addEventListener('click', () => open(tool, conversion?.format));
+    button.addEventListener('click', () => {
+      if (tool.id === 'image-editor') location.assign(new URL('../', import.meta.url));
+      else if (tool === pdfEditor) open(matchingAction && !matchesText(pdfEditor) ? matchingAction : pdfEditor, conversion?.format, true);
+      else open(tool, conversion?.format);
+    });
     return button;
   }));
   if (!matches.length) byId('tool-grid').textContent = 'No matching tools.';
@@ -77,16 +92,35 @@ document.querySelectorAll('[data-icon]').forEach(element => { element.innerHTML 
 byId('search').addEventListener('input', renderGrid);
 renderGrid();
 
-function open(tool, format) {
+for (const [label, ids] of pdfActionGroups) {
+  const group = document.createElement('optgroup');
+  group.label = label;
+  for (const id of ids) group.append(new Option(pdfActions.get(id).label, id));
+  pdfAction.append(group);
+}
+
+function open(tool, format, grouped = false) {
   revision++;
-  active = tool;
+  inPdfEditor = grouped;
+  workingPdf = workingName = undefined;
   files = [];
   busy = false;
-  run.disabled = false;
+  run.disabled = pdfAction.disabled = false;
   clearResult();
-  dialog.dataset.category = tool.category;
-  byId('tool-icon').innerHTML = icon(tool.icon);
-  byId('tool-title').textContent = tool.label;
+  byId('pdf-action-label').hidden = !grouped;
+  configure(tool, format);
+  dialog.showModal();
+}
+
+function configure(tool, format) {
+  active = tool;
+  const heading = inPdfEditor ? pdfEditor : tool;
+  dialog.dataset.category = heading.category;
+  byId('tool-icon').innerHTML = icon(heading.icon);
+  byId('tool-title').textContent = heading.label;
+  if (inPdfEditor) pdfAction.value = tool === pdfEditor ? '' : tool.id;
+  run.disabled = tool === pdfEditor;
+  run.lastChild.textContent = inPdfEditor && pdfOutputActions.has(tool.id) ? ' Apply' : ' Run';
   const hint = byId('tool-hint');
   hint.textContent = tool.hint || '';
   hint.hidden = !tool.hint;
@@ -118,8 +152,16 @@ function open(tool, format) {
   if (tool.selection) addSelection();
   if (tool.id === 'organize') addOrganizer();
   renderFiles();
-  dialog.showModal();
 }
+
+pdfAction.addEventListener('change', () => {
+  if (busy) return;
+  revision++;
+  const tool = pdfActions.get(pdfAction.value);
+  if (!tool.multiple) files = files.slice(0, 1);
+  clearResult();
+  configure(tool);
+});
 
 function makeOption(option) {
   const label = document.createElement('label');
@@ -255,7 +297,9 @@ function addOrganizer() {
 function choose(selected) {
   if (busy || !active.accept || !selected.length) return;
   revision++;
+  if (!active.multiple || !files.length) workingPdf = workingName = undefined;
   files = active.multiple ? [...files, ...selected] : selected.slice(0, 1);
+  if (inPdfEditor && !workingName) workingName = files[0].name;
   clearResult();
   dialog.querySelector('.selection-stage')?.replaceChildren();
   dialog.querySelector('.organizer-grid')?.replaceChildren();
@@ -269,7 +313,10 @@ function choose(selected) {
 function editFiles(index, offset) {
   if (busy) return;
   revision++;
-  if (offset === 0) files.splice(index, 1);
+  if (offset === 0) {
+    const [removed] = files.splice(index, 1);
+    if (removed === workingPdf?.file || !files.length) workingPdf = workingName = undefined;
+  }
   else [files[index], files[index + offset]] = [files[index + offset], files[index]];
   clearResult();
   dialog.querySelector('.selection-stage')?.replaceChildren();
@@ -281,6 +328,8 @@ function editFiles(index, offset) {
 }
 
 function renderFiles() {
+  imageHandoff.hidden = files.length !== 1 || !['image', 'image-pdf', 'image-slides'].includes(active.id);
+
   byId('file-list').replaceChildren(...files.map((file, index) => {
     const li = document.createElement('li');
     const name = document.createElement('span');
@@ -303,7 +352,19 @@ drop.addEventListener('drop', event => {
   choose([...event.dataTransfer.files]);
 });
 byId('close-tool').addEventListener('click', () => dialog.close());
-dialog.addEventListener('close', () => { revision++; clearResult(); speechSynthesis.cancel(); });
+dialog.addEventListener('close', () => { revision++; workingPdf = workingName = undefined; clearResult(); speechSynthesis.cancel(); });
+imageHandoff.addEventListener('click', async () => {
+  if (busy || files.length !== 1) return;
+  const token = revision;
+  const [file] = files;
+  try {
+    const { sendToImageEditor } = await import('./image-handoff.js');
+    const url = await sendToImageEditor(file);
+    if (token === revision) location.assign(url);
+  } catch {
+    if (token === revision) status.textContent = 'Open the PNG editor and choose your image there.';
+  }
+});
 
 const pdfToolIds = new Set(['merge', 'split', 'organize', 'rotate', 'compress', 'crop', 'redact', 'compare', 'repair', 'flatten', 'number', 'watermark', 'unwatermark', 'sign', 'edit', 'form', 'extract-text', 'extract-images', 'metadata', 'pdf-image', 'image-pdf', 'scan', 'ocr']);
 
@@ -321,6 +382,12 @@ async function execute(id, selected, options, progress) {
   }
   if (active.category === 'archive') return (await import('./vendor/archives.js')).archiveTool(id, selected, options);
   return (await import('./vendor/documents.js')).documentTool(id, selected, options);
+}
+
+function showDownload(output) {
+  download.href = objectUrl(output.blob);
+  download.download = output.name;
+  download.hidden = false;
 }
 
 function showOutput(output) {
@@ -346,9 +413,15 @@ function showOutput(output) {
     }
   }
   if (output.blob) {
-    download.href = objectUrl(output.blob);
-    download.download = output.name;
-    download.hidden = false;
+    showDownload(output);
+    if (inPdfEditor && pdfOutputActions.has(active.id) && output.blob.type === 'application/pdf') {
+      workingName ||= files[0].name;
+      const name = workingName.replace(/\.[^.]+$/, '') + '.pdf';
+      const file = new File([output.blob], name, { type: 'application/pdf' });
+      workingPdf = { ...output, file };
+      files = [file];
+      renderFiles();
+    }
   }
   if (output.entries) {
     const list = document.createElement('ul');
@@ -363,12 +436,12 @@ function showOutput(output) {
     }
     result.append(list);
   }
-  status.textContent = output.blob ? 'Ready to download.' : '';
+  status.textContent = workingPdf?.blob === output.blob ? 'Applied. Choose another action or download.' : output.blob ? 'Ready to download.' : '';
 }
 
 byId('tool-form').addEventListener('submit', async event => {
   event.preventDefault();
-  if (busy) return;
+  if (busy || active === pdfEditor) return;
   if (active.accept && !files.length) { status.textContent = 'Choose a file first.'; return; }
   if (files.length > 100 || files.reduce((total, file) => total + file.size, 0) > 150 * 1024 * 1024) {
     status.textContent = 'Use up to 100 files and 150 MB per run.';
@@ -380,7 +453,7 @@ byId('tool-form').addEventListener('submit', async event => {
   const options = Object.fromEntries([...byId('tool-options').querySelectorAll('[id^=option-]')]
     .map(control => [control.id.slice(7), control.value]));
   busy = true;
-  run.disabled = true;
+  run.disabled = pdfAction.disabled = true;
   status.textContent = 'Working…';
   try {
     const output = await execute(active.id, selected, options, message => {
@@ -392,7 +465,7 @@ byId('tool-form').addEventListener('submit', async event => {
   } finally {
     if (token === revision) {
       busy = false;
-      run.disabled = false;
+      run.disabled = pdfAction.disabled = false;
     }
   }
 });

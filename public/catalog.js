@@ -84,3 +84,21 @@ export function findConversion(query) {
   const row = directional.find(([, accepted, outputs]) => accepted.split(' ').includes(from) && outputs.split(' ').includes(to));
   return row && { id: row[0], format: to };
 }
+
+export const pdfActionGroups = [
+  ['Pages', ['rotate', 'organize', 'crop', 'merge', 'split', 'number']],
+  ['Content', ['edit', 'sign', 'form', 'watermark', 'unwatermark', 'redact', 'ocr']],
+  ['File', ['compress', 'flatten', 'repair', 'protect', 'unlock', 'compare', 'metadata', 'present']],
+  ['Export', ['pdf-image', 'pdf-doc', 'extract-text', 'extract-images']],
+];
+const editingActions = new Set(pdfActionGroups.flatMap(([, ids]) => ids));
+export const pdfEditor = {
+  id: 'pdf-editor', label: 'Edit PDF', category: 'pdf', icon: 'edit', accept: pdf,
+  keywords: 'pdf editor modify document pages', options: [],
+};
+export const imageEditor = {
+  id: 'image-editor', label: 'Edit images', category: 'image', icon: 'image',
+  keywords: 'photo paint draw markup crop resize rotate cutout expand canvas', options: [],
+};
+export const pdfActions = new Map(tools.filter(tool => editingActions.has(tool.id)).map(tool => [tool.id, tool]));
+export const toolkitCards = [imageEditor, pdfEditor, ...tools.filter(tool => !editingActions.has(tool.id))];
