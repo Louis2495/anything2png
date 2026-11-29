@@ -20,8 +20,8 @@
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:image" content="https://louis2495.github.io/anything2png/public/share-card.png">
   <title>Anything2PNG — Image editor</title>
-  <link rel="stylesheet" href="./public/style.css?v=image-editing">
-  <script type="module" src="./public/app.js?v=image-editing"></script>
+  <link rel="stylesheet" href="./public/style.css?v=outline-adjustment">
+  <script type="module" src="./public/app.js?v=outline-adjustment"></script>
 </head>
 <body class="editor-page">
   <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
@@ -79,11 +79,14 @@
             <button data-editor-mode="canvas" aria-pressed="false"><svg><use href="#canvas-icon"/></svg> Canvas</button>
           </div>
           <div id="cutout-options">
-          <div class="tool-list">
-            <button class="tool" id="keep" aria-pressed="true"><span class="tool-icon"><svg><use href="#keep-icon"/></svg></span><span><strong>Keep region</strong><small>Preserve the area inside</small></span></button>
-            <button class="tool" id="remove" aria-pressed="false"><span class="tool-icon"><svg><use href="#remove-icon"/></svg></span><span><strong>Remove region</strong><small>Make the area inside transparent</small></span></button>
-          </div>
-          <label class="snap"><svg><use href="#spark"/></svg><span><strong>Edge snapping</strong><small>Follow edges as you draw</small></span><input id="snap" type="checkbox" checked><span class="switch" aria-hidden="true"></span></label>
+            <div class="tool-list">
+              <button class="tool" id="keep" aria-pressed="true"><span class="tool-icon"><svg><use href="#keep-icon"/></svg></span><span><strong>Keep region</strong><small>Preserve the area inside</small></span></button>
+              <button class="tool" id="remove" aria-pressed="false"><span class="tool-icon"><svg><use href="#remove-icon"/></svg></span><span><strong>Remove region</strong><small>Make the area inside transparent</small></span></button>
+            </div>
+            <div class="cutout-actions">
+              <label class="snap"><svg><use href="#spark"/></svg><span><strong>Edge snapping</strong><small>Follow edges as you draw</small></span><input id="snap" type="checkbox" checked><span class="switch" aria-hidden="true"></span></label>
+              <button id="adjust-outline" class="button quiet" type="button" aria-pressed="false" disabled>Adjust outline</button>
+            </div>
           </div>
           <div id="markup-options" class="edit-options" hidden>
             <select id="markup-tool" aria-label="Markup tool">

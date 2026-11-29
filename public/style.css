@@ -224,3 +224,14 @@ footer { display: flex; justify-content: space-between; margin: 26px 0; color: v
   .editor-page #mark-color { width: 24px; }
   .editor-page #mark-opacity { width: 23px; }
 }
+.cutout-actions { display: flex; align-items: center; gap: 6px; }
+.cutout-actions .snap { flex: 1; min-width: 0; }
+#adjust-outline { flex: none; margin-top: 5px; white-space: nowrap; }
+#adjust-outline[aria-pressed=true] { background: #f1f9e5; border-color: #a5bf78; }
+.stage.adjusting:not(.preview) canvas { cursor: grab; }
+.stage.adjusting:not(.preview) canvas:active { cursor: grabbing; }
+@media (max-height: 450px) {
+  #adjust-outline { min-height: 24px; padding: 2px 4px; font-size: 10px; }
+  .cutout-actions .snap { gap: 4px; }
+  .cutout-actions .snap svg { display: none; }
+}

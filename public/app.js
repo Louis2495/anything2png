@@ -1,5 +1,6 @@
+import { moveOutline, nearestOutline, outlineHandle } from './outline-adjustment.js';
 import { clipTo, cropEdits, extendEdits, imageLimits, initialEdits, paintMark, rectangle, trace, transformEdits, validSize, worldPoint } from './editor-geometry.js';
-import { edgeMap, snapLiveStroke, snapOutline } from './edges.js?v=live-snap';
+import { edgeMap, snapLiveStroke, snapOutline } from './edges.js?v=gentle-snap';
 
 const byId = id => document.getElementById(id);
 const canvas = byId('canvas');
@@ -24,6 +25,7 @@ let originalEdits;
 let sourceEdits;
 let editorMode = 'cutout';
 let cropActive = false;
+let adjusting = false;
 const undoStack = [];
 const redoStack = [];
 let stroke;
@@ -151,15 +153,22 @@ function render() {
   if (preview) return;
   const scale = width / (canvas.getBoundingClientRect().width || width);
   if (showCutout) {
-    const matrix = new DOMMatrix(edits.matrix);
-    const project = point => {
-      const p = matrix.transformPoint(point);
-      return { x: p.x * width / edits.width, y: p.y * height / edits.height };
-    };
-    for (const region of edits.regions) {
-      trace(ctx, region.points.map(project));
+    const outlines = projectedOutlines();
+    for (const [index, region] of edits.regions.entries()) {
+      const dragged = stroke?.kind === 'adjust' && stroke.region === index;
+      trace(ctx, dragged ? stroke.points : outlines[index]);
       ctx.closePath();
       paintOutline(region.mode, scale);
+      if (dragged) {
+        const { x, y } = stroke.points[0];
+        ctx.beginPath();
+        ctx.arc(x, y, 4 * scale, 0, Math.PI * 2);
+        ctx.fillStyle = '#fff';
+        ctx.fill();
+        ctx.lineWidth = 1.5 * scale;
+        ctx.strokeStyle = '#1e261f';
+        ctx.stroke();
+      }
     }
     if (stroke?.kind === 'cutout') {
       trace(ctx, stroke.snapped || stroke.points);
@@ -172,6 +181,20 @@ function render() {
     ctx.rect(box.x, box.y, box.width, box.height);
     paintOutline('keep', scale);
   }
+}
+
+function projectedOutlines() {
+  const matrix = new DOMMatrix(edits.matrix);
+  return edits.regions.map(region => region.points.map(point => {
+    const { x, y } = matrix.transformPoint(point);
+    return { x: x * canvas.width / edits.width, y: y * canvas.height / edits.height };
+  }));
+}
+
+function setAdjust(active) {
+  adjusting = active;
+  byId('adjust-outline').setAttribute('aria-pressed', String(active));
+  stage.classList.toggle('adjusting', active);
 }
 
 function paintOutline(mode, scale) {
@@ -209,13 +232,15 @@ function update() {
   byId('undo').disabled = !undoStack.length;
   byId('redo').disabled = !redoStack.length;
   byId('reset').disabled = edits === originalEdits;
+  byId('adjust-outline').disabled = !edits.regions.length;
+  if (!edits.regions.length) setAdjust(false);
   editorStatus();
 }
 
 function editorStatus() {
   const count = edits?.regions.length || 0;
   const message = editorMode === 'cutout'
-    ? (count ? count + (count === 1 ? ' region selected' : ' regions selected') : 'Draw to select a region')
+    ? (adjusting ? 'Drag any part of an outline' : count ? count + (count === 1 ? ' region selected' : ' regions selected') : 'Draw to select a region')
     : editorMode === 'markup' ? (byId('markup-tool').value === 'text' ? 'Enter text, then tap to place it' : 'Draw on the image')
       : cropActive ? 'Drag a box to crop' : 'Choose a canvas tool';
   status(message);
@@ -283,6 +308,7 @@ function setImage(decoded, name, label = name) {
   redoStack.length = 0;
   stroke = undefined;
   if (cropActive) setCrop(false);
+  setAdjust(false);
   byId('name').textContent = label;
   byId('placeholder').hidden = true;
   byId('download-button').disabled = false;
@@ -357,8 +383,21 @@ canvas.addEventListener('pointerdown', event => {
       return;
     }
     stroke = { kind: 'markup', pointer: event.pointerId, mark };
+  } else if (adjusting) {
+    const scale = canvas.width / rect.width;
+    const outlines = projectedOutlines();
+    const hit = nearestOutline(outlines, point, (event.pointerType === 'touch' ? 18 : 12) * scale);
+    if (!hit) {
+      status('Start your drag on an outline.');
+      return;
+    }
+    const handle = outlineHandle(outlines[hit.region], hit, 38 * scale);
+    stroke = {
+      kind: 'adjust', pointer: event.pointerId, region: hit.region, start: point, handle,
+      points: handle, moved: false,
+    };
   } else {
-    const radius = byId('snap').checked ? Math.max(4, Math.min(56, Math.round(24 * canvas.width / rect.width))) : 0;
+    const radius = byId('snap').checked ? Math.max(3, Math.min(44, Math.round(18 * canvas.width / rect.width))) : 0;
     stroke = { kind: 'cutout', mode, points: [], snapped: radius ? [] : null, last: point, radius, pointer: event.pointerId };
     addPoint(point);
   }
@@ -373,6 +412,13 @@ function trackPointer(event) {
     return;
   }
   const point = eventPoint(event, canvas.getBoundingClientRect());
+  if (stroke.kind === 'adjust') {
+    const dx = point.x - stroke.start.x;
+    const dy = point.y - stroke.start.y;
+    stroke.moved = Math.hypot(dx, dy) > .25;
+    stroke.points = moveOutline(stroke.handle, dx, dy, canvas.width, canvas.height);
+    return;
+  }
   if (stroke.kind === 'crop') {
     stroke.end = point;
     return;
@@ -396,6 +442,14 @@ canvas.addEventListener('pointerup', event => {
   trackPointer(event);
   const gesture = stroke;
   stroke = undefined;
+  if (gesture.kind === 'adjust') {
+    if (gesture.moved) {
+      const points = gesture.points.map(point => worldPoint(outputPoint(point), edits));
+      const regions = edits.regions.map((region, index) => index === gesture.region ? { ...region, points } : region);
+      commit({ ...edits, regions });
+    } else render();
+    return;
+  }
   if (gesture.kind === 'markup') {
     const { mark } = gesture;
     if (mark.points.length > 1 || mark.tool === 'brush' || mark.tool === 'eraser') {
@@ -461,11 +515,19 @@ stage.addEventListener('drop', event => {
 for (const name of ['keep', 'remove']) {
   byId(name).addEventListener('click', () => {
     mode = name;
+    setAdjust(false);
+    editorStatus();
     byId('keep').setAttribute('aria-pressed', String(mode === 'keep'));
     byId('remove').setAttribute('aria-pressed', String(mode === 'remove'));
     setView(false);
   });
 }
+byId('adjust-outline').addEventListener('click', () => {
+  if (stroke || !edits?.regions.length) return;
+  setAdjust(!adjusting);
+  setView(false);
+  editorStatus();
+});
 byId('edit').addEventListener('click', () => setView(false));
 byId('preview').addEventListener('click', () => setView(true));
 function commit(next) {
@@ -492,6 +554,13 @@ byId('reset').addEventListener('click', () => {
   }
 });
 document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && adjusting && editorMode === 'cutout' && !byId('canvas-dialog').open) {
+    if (stroke?.kind === 'adjust') stroke = undefined;
+    setAdjust(false);
+    editorStatus();
+    render();
+    return;
+  }
   if (byId('canvas-dialog').open || event.defaultPrevented || !event.ctrlKey || event.altKey || event.metaKey || event.shiftKey ||
       event.target.closest?.('input, textarea, select, [contenteditable]')) return;
   const key = event.key.toLowerCase();
@@ -554,6 +623,7 @@ for (const button of document.querySelectorAll('[data-editor-mode]')) {
   button.addEventListener('click', () => {
     if (stroke) return;
     editorMode = button.dataset.editorMode;
+    setAdjust(false);
     for (const item of document.querySelectorAll('[data-editor-mode]')) {
       const selected = item === button;
       item.setAttribute('aria-pressed', String(selected));
