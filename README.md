@@ -1,14 +1,14 @@
 # Anything2PNG
 
-[Open Anything2PNG](https://louis2495.github.io/anything2png/). The home page opens the PNG editor. Pick **All tools** to open the file toolkit.
+[Open Anything2PNG](https://louis2495.github.io/anything2png/). The home page opens the image editor. Pick **All tools** to open the file toolkit.
 
 ## Use it
 
-- **Images** — Convert browser-supported images, HEIC, and TIFF to PNG, JPEG, WebP, ICO, or BMP. Use the image editor for live-snapped cutouts, brush strokes, shapes, text, and markup erasing. Extend any side with white, transparent, or custom-colored space. Crop, rotate, flip, resize, or adjust brightness, contrast, and saturation. Preview the result and export it at the edited dimensions. Use Ctrl+Z to undo and Ctrl+Y to redo.
+- **Images** — Open Convert images to export PNG, JPEG, WebP, ICO, BMP, PDF, or PowerPoint. Use Scan with camera to start a PDF from photos. Supported imports include browser-supported images, HEIC, and TIFF. Use the image editor for live-snapped cutouts, brush strokes, shapes, text, and markup erasing. Extend any side with white, transparent, or custom-colored space. Crop, rotate, flip, resize, or adjust brightness, contrast, and saturation. Preview the result and export it at the edited dimensions. Use Ctrl+Z to undo and Ctrl+Y to redo.
 - **PDF** — Open Edit PDF and select an action. Apply several edits to the same PDF, then download it. Merge, split, reorder, rotate, crop, redact, compare, compress, flatten, and rebuild PDFs. Add text, page numbers, watermarks, and visible signatures. Fill interactive forms, set or remove a known password, extract text or images, scan images, run OCR, or present a PDF.
-- **Media** — Convert between common video and audio formats, export GIFs, extract audio, and read text aloud with your browser's voices.
-- **Documents** — Convert DOCX, TXT, HTML, Markdown, EPUB, XLSX, CSV, JSON, XML, and PPTX. Export PDFs to DOCX, XLSX, PPTX, HTML, EPUB, and TXT.
-- **Archives** — Create ZIP or TAR archives, extract common archives including RAR, convert archives, and identify file types from their contents.
+- **Media** — Open Convert video & audio to get formats for the selected file, export GIFs, extract audio, and read text aloud with your browser's voices.
+- **Documents** — Convert document handles DOCX, TXT, HTML, Markdown, EPUB, XLSX, CSV, JSON, XML, and PPTX. Choose a file to see compatible output formats. Export PDFs to DOCX, XLSX, PPTX, HTML, EPUB, and TXT.
+- **Archives** — Manage archives groups ZIP and TAR creation, archive conversion, and extraction, including RAR. Use Identify file type to check what a file contains.
 
 The Pages app processes files in the browser. Media conversion and OCR download engine data or language packs from jsDelivr. Speech playback uses the voices your device or browser provides. Converting documents can simplify layouts, and some PDF operations rasterize pages. OCR supports English, Spanish, French, and German. PDF watermark removal handles toolkit watermarks and PDF watermark annotations. It cannot reliably separate marks embedded in page artwork. Signatures are visual. Audio transcription, legacy Office formats, and some proprietary image formats are unsupported.
 

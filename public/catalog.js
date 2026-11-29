@@ -101,4 +101,61 @@ export const imageEditor = {
   keywords: 'photo paint draw markup crop resize rotate cutout expand canvas', options: [],
 };
 export const pdfActions = new Map(tools.filter(tool => editingActions.has(tool.id)).map(tool => [tool.id, tool]));
-export const toolkitCards = [imageEditor, pdfEditor, ...tools.filter(tool => !editingActions.has(tool.id))];
+const groupedCards = [
+  [tool('convert-images', 'Convert images', 'image', images, [], { multiple: true, camera: true, icon: 'swap', subtitle: 'PNG · JPG · PDF' }),
+    ['image', 'image-pdf', 'image-slides', 'scan']],
+  [tool('convert-documents', 'Convert document', 'docs', '', [], { icon: 'docs', keywords: 'spreadsheet office document', subtitle: 'Word · Excel · PowerPoint' }),
+    ['doc', 'table', 'slides']],
+  [tool('convert-media', 'Convert video & audio', 'media', '', [], { icon: 'media', subtitle: 'MP4 · MP3 · GIF' }),
+    ['video', 'audio']],
+  [tool('archives', 'Manage archives', 'archive', '*/*', [], { multiple: true, icon: 'archive', subtitle: 'Create · Extract · Convert' }),
+    ['archive-create', 'archive-extract', 'archive-convert']],
+];
+const byId = new Map(tools.map(item => [item.id, item]));
+export const groupedTools = new Map(groupedCards.map(([card, ids]) => [card.id, ids.map(id => byId.get(id))]));
+const groupedIds = new Set(groupedCards.flatMap(([, ids]) => ids));
+for (const [card] of groupedCards) {
+  card.accept ||= [...new Set(groupedTools.get(card.id).flatMap(member => member.accept.split(',')))].join(',');
+}
+export const toolkitCards = [imageEditor, pdfEditor, ...groupedCards.map(([card]) => card),
+  ...tools.filter(item => !editingActions.has(item.id) && !groupedIds.has(item.id))];
+
+const extensionOf = file => file?.name.split('.').at(-1)?.toLowerCase();
+const isArchive = file => /^(zip|tar|rar|7z|tgz|gz|bz2|xz)$/.test(extensionOf(file));
+
+export function conversionTarget(card, file, requested) {
+  if (card.id === 'convert-documents') {
+    if (!file) return groupedTools.get(card.id).find(item => item.id === requested);
+    if (/^(xlsx|csv|json|xml)$/.test(extensionOf(file))) return byId.get('table');
+    if (extensionOf(file) === 'pptx') return byId.get('slides');
+    if (/^(docx|txt|md|markdown|html|htm|epub)$/.test(extensionOf(file))) return byId.get('doc');
+    return undefined;
+  }
+  if (card.id === 'convert-media') {
+    if (!file) return byId.get(requested);
+    const audio = file.type?.startsWith('audio/') || /^(mp3|wav|oga|flac|aac|m4a)$/.test(extensionOf(file))
+      || (extensionOf(file) === 'ogg' && !file.type?.startsWith('video/'));
+    return byId.get(audio ? 'audio' : 'video');
+  }
+}
+
+export function groupedOptions(card, files, requested, archiveAction) {
+  if (card.id === 'convert-images') return [format('PNG JPG WebP ICO BMP PDF PPTX')];
+  if (card.id === 'archives') {
+    const existingArchive = files.length === 1 && isArchive(files[0]);
+    const options = [option('archive-action', 'Action', ['Create', 'Extract', 'Convert'])];
+    const action = archiveAction || (existingArchive ? 'Extract' : 'Create');
+    if (files.length > 1) options[0].values = ['Create'];
+    options[0].value = options[0].values.includes(action) ? action : 'Create';
+    if (options[0].value !== 'Extract') options.push(format('ZIP TAR'));
+    return options;
+  }
+  const target = conversionTarget(card, files[0], requested);
+  return target?.options || [];
+}
+
+export function groupedExecution(card, files, options, requested) {
+  if (card.id === 'convert-images') return { PDF: 'image-pdf', PPTX: 'image-slides' }[options.format] || 'image';
+  if (card.id === 'archives') return 'archive-' + options['archive-action'].toLowerCase();
+  return conversionTarget(card, files[0], requested)?.id;
+}

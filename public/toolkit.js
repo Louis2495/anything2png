@@ -1,4 +1,4 @@
-import { categories, findConversion, pdfActions, pdfActionGroups, pdfEditor, toolkitCards } from './catalog.js?v=pdf-editor';
+import { categories, conversionTarget, findConversion, groupedExecution, groupedOptions, groupedTools, pdfActions, pdfActionGroups, pdfEditor, toolkitCards } from './catalog.js?v=grouped-converters';
 import { icon } from './icons.js';
 
 const byId = id => document.getElementById(id);
@@ -22,6 +22,9 @@ let files = [];
 let urls = [];
 let revision = 0;
 let busy = false;
+let requestedTool;
+let requestedFormat;
+let archiveAction;
 
 function objectUrl(blob) {
   const url = URL.createObjectURL(blob);
@@ -58,18 +61,32 @@ function renderGrid() {
     return conversion ? tool.id === conversion.id : query.every(word => /^(to|from|and)$/.test(word) || terms.includes(word));
   };
   const matchingAction = query.length && [...pdfActions.values()].find(matchesText);
-  const matches = toolkitCards.filter(tool => (category === 'all' || category === tool.category) &&
-    (matchesText(tool) || (tool === pdfEditor && matchingAction)));
+  const matchingMember = tool => query.length && groupedTools.get(tool.id)?.find(member =>
+    (category === 'all' || category === tool.category || category === member.category) && matchesText(member));
+  const matches = toolkitCards.filter(tool =>
+    ((category === 'all' || category === tool.category) && (matchesText(tool) || (tool === pdfEditor && matchingAction))) ||
+    matchingMember(tool));
   byId('tool-grid').replaceChildren(...matches.map(tool => {
     const button = document.createElement('button');
     button.className = 'card tool-card';
     button.dataset.category = tool.category;
-    button.innerHTML = '<span class="category-icon">' + icon(tool.icon) + '</span><strong></strong>';
-    button.querySelector('strong').textContent = tool.label;
+    button.innerHTML = '<span class="category-icon">' + icon(tool.icon) + '</span><span><strong></strong></span>';
+    const label = button.querySelector('strong');
+    label.textContent = tool.label;
+    if (tool.subtitle) {
+      const details = document.createElement('small');
+      details.textContent = tool.subtitle;
+      details.setAttribute('aria-hidden', 'true');
+      label.after(details);
+    }
     button.addEventListener('click', () => {
       if (tool.id === 'image-editor') location.assign(new URL('../', import.meta.url));
       else if (tool === pdfEditor) open(matchingAction && !matchesText(pdfEditor) ? matchingAction : pdfEditor, conversion?.format, true);
-      else open(tool, conversion?.format);
+      else {
+        const member = conversion || !matchesText(tool) ? matchingMember(tool) : undefined;
+        const format = conversion?.format || ({ 'image-pdf': 'pdf', scan: 'pdf', 'image-slides': 'pptx' })[member?.id];
+        open(tool, format, false, member?.id);
+      }
     });
     return button;
   }));
@@ -99,9 +116,12 @@ for (const [label, ids] of pdfActionGroups) {
   pdfAction.append(group);
 }
 
-function open(tool, format, grouped = false) {
+function open(tool, format, grouped = false, member) {
   revision++;
   inPdfEditor = grouped;
+  requestedTool = member;
+  requestedFormat = format;
+  archiveAction = ({ 'archive-create': 'Create', 'archive-extract': 'Extract', 'archive-convert': 'Convert' })[member];
   workingPdf = workingName = undefined;
   files = [];
   busy = false;
@@ -134,21 +154,24 @@ function configure(tool, format) {
     const label = document.createElement('label');
     label.id = 'camera-control';
     label.className = 'button nav-link';
-    label.innerHTML = icon('image') + 'Camera';
+    label.innerHTML = icon('image') + 'Scan with camera';
     const cameraInput = document.createElement('input');
     cameraInput.type = 'file';
     cameraInput.accept = 'image/*';
     cameraInput.setAttribute('capture', 'environment');
     cameraInput.className = 'visually-hidden';
-    cameraInput.addEventListener('change', () => choose([...cameraInput.files]));
+    cameraInput.addEventListener('change', () => {
+      if (cameraInput.files.length && !busy) {
+        requestedFormat = 'pdf';
+        choose([...cameraInput.files]);
+        cameraInput.value = '';
+      }
+    });
     label.append(cameraInput);
     drop.after(label);
   }
   status.textContent = '';
-  byId('tool-options').replaceChildren(...tool.options.map(makeOption));
-  const output = byId('option-format');
-  const match = output && [...output.options].find(option => option.value.toLowerCase() === format);
-  if (match) output.value = match.value;
+  renderOptions(format);
   if (tool.selection) addSelection();
   if (tool.id === 'organize') addOrganizer();
   renderFiles();
@@ -161,6 +184,41 @@ pdfAction.addEventListener('change', () => {
   if (!tool.multiple) files = files.slice(0, 1);
   clearResult();
   configure(tool);
+});
+
+function renderOptions(format = requestedFormat) {
+  const grouped = groupedTools.has(active.id);
+  const options = grouped ? groupedOptions(active, files, requestedTool, archiveAction) : active.options;
+  byId('tool-options').replaceChildren(...options.map(makeOption));
+  const output = byId('option-format');
+  const match = output && [...output.options].find(option => option.value.toLowerCase() === format);
+  if (match) output.value = match.value;
+  if (grouped) {
+    const target = conversionTarget(active, files[0], requestedTool);
+    const hint = byId('tool-hint');
+    const note = active.id === 'convert-media' && output?.value !== 'GIF' ? '' : target?.hint;
+    hint.textContent = note || '';
+    hint.hidden = !note;
+    run.disabled = !files.length || (active.id === 'convert-documents' && !target);
+    if (files.length && run.disabled) status.textContent = 'Choose a supported document, spreadsheet, or PowerPoint file.';
+  }
+}
+
+byId('tool-options').addEventListener('change', event => {
+  if (!groupedTools.has(active.id) || busy) return;
+  if (event.target.id === 'option-archive-action') {
+    archiveAction = event.target.value;
+    renderOptions();
+  } else if (event.target.id === 'option-format') {
+    requestedFormat = event.target.value.toLowerCase();
+    if (active.id === 'convert-media') {
+      const hint = byId('tool-hint');
+      hint.textContent = event.target.value === 'GIF' ? 'GIF exports use the first 30 seconds.' : '';
+      hint.hidden = !hint.textContent;
+    }
+  } else return;
+  clearResult();
+  status.textContent = '';
 });
 
 function makeOption(option) {
@@ -307,6 +365,7 @@ function choose(selected) {
   if (byId('option-box')) byId('option-box').value = '';
   dialog.querySelectorAll('[id^=option-field-]').forEach(field => field.parentElement.remove());
   status.textContent = '';
+  if (groupedTools.has(active.id)) renderOptions();
   renderFiles();
 }
 
@@ -324,11 +383,15 @@ function editFiles(index, offset) {
   if (active.id === 'organize') byId('option-pages').value = '';
   if (byId('option-box')) byId('option-box').value = '';
   dialog.querySelectorAll('[id^=option-field-]').forEach(field => field.parentElement.remove());
+  if (groupedTools.has(active.id)) {
+    status.textContent = '';
+    renderOptions();
+  }
   renderFiles();
 }
 
 function renderFiles() {
-  imageHandoff.hidden = files.length !== 1 || !['image', 'image-pdf', 'image-slides'].includes(active.id);
+  imageHandoff.hidden = files.length !== 1 || active.id !== 'convert-images';
 
   byId('file-list').replaceChildren(...files.map((file, index) => {
     const li = document.createElement('li');
@@ -362,7 +425,7 @@ imageHandoff.addEventListener('click', async () => {
     const url = await sendToImageEditor(file);
     if (token === revision) location.assign(url);
   } catch {
-    if (token === revision) status.textContent = 'Open the PNG editor and choose your image there.';
+    if (token === revision) status.textContent = 'Open the image editor and choose your image there.';
   }
 });
 
@@ -452,11 +515,14 @@ byId('tool-form').addEventListener('submit', async event => {
   const token = revision;
   const options = Object.fromEntries([...byId('tool-options').querySelectorAll('[id^=option-]')]
     .map(control => [control.id.slice(7), control.value]));
+  const id = groupedTools.has(active.id) ? groupedExecution(active, selected, options, requestedTool) : active.id;
+  if (!id) return;
   busy = true;
+  byId('tool-options').querySelectorAll('select').forEach(control => { control.disabled = true; });
   run.disabled = pdfAction.disabled = true;
   status.textContent = 'Working…';
   try {
-    const output = await execute(active.id, selected, options, message => {
+    const output = await execute(id, selected, options, message => {
       if (token === revision) status.textContent = message;
     });
     if (token === revision) showOutput(output);
@@ -466,6 +532,7 @@ byId('tool-form').addEventListener('submit', async event => {
     if (token === revision) {
       busy = false;
       run.disabled = pdfAction.disabled = false;
+      byId('tool-options').querySelectorAll('select').forEach(control => { control.disabled = false; });
     }
   }
 });
