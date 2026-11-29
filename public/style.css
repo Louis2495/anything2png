@@ -27,8 +27,6 @@ svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width:
 .primary { background: var(--green); color: #243116; border-color: #c6e77e; }
 .primary:hover:not(:disabled) { background: #c8ec72; }
 .intro { padding: 45px 0 27px; }
-.eyebrow { color: #50623c; font-size: 11px; font-weight: 800; letter-spacing: .15em; display: flex; align-items: center; gap: 8px; margin: 0 0 12px; }
-.eyebrow span { width: 8px; height: 8px; border-radius: 50%; background: #87a653; }
 h1 { font-size: clamp(40px, 6vw, 65px); letter-spacing: -.075em; line-height: 1.04; margin: 0 0 12px; }
 .intro > p:last-child { margin: 0; color: var(--muted); line-height: 1.5; }
 .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 306px; gap: 20px; align-items: start; }
@@ -69,7 +67,9 @@ small { color: var(--muted); font-size: 11px; display: block; margin-top: 3px; }
 .snap input:checked + .switch { background: #607e38; }
 .snap input:checked + .switch::before { transform: translateX(14px); }
 .snap input:focus-visible + .switch { outline: 2px solid #497523; outline-offset: 3px; }
-.history { display: flex; gap: 7px; }
+.history { display: flex; flex-wrap: wrap; gap: 7px; }
+.history .button { gap: 4px; white-space: nowrap; }
+.history kbd { font: inherit; font-size: 10px; color: var(--muted); }
 .quiet { background: #f6f7f3; color: var(--ink); border-color: var(--border); flex: 1; min-height: 35px; padding: 6px; font-size: 12px; }
 .quiet svg { width: 16px; height: 16px; }
 .export label { display: block; margin: 12px 0 6px; font-size: 12px; font-weight: 650; }

@@ -14,6 +14,8 @@ let filename = 'sample.jpg';
 let mode = 'keep';
 let preview = false;
 let regions = [];
+const undoStack = [];
+const redoStack = [];
 let stroke;
 let loading = 0;
 let dragDepth = 0;
@@ -29,11 +31,11 @@ function fit() {
 }
 new ResizeObserver(fit).observe(stage);
 
-function trace(context, points, width, height) {
+function trace(context, points, width, height, closed = true) {
   context.beginPath();
   context.moveTo(points[0].x * width, points[0].y * height);
   for (const point of points.slice(1)) context.lineTo(point.x * width, point.y * height);
-  context.closePath();
+  if (closed) context.closePath();
 }
 
 function composite(target, original) {
@@ -70,7 +72,7 @@ function render() {
   const scale = width / (canvas.getBoundingClientRect().width || width);
   const visibleRegions = stroke ? [...regions, stroke] : regions;
   for (const region of visibleRegions) {
-    trace(ctx, region.points, width, height);
+    trace(ctx, region.points, width, height, region !== stroke);
     ctx.strokeStyle = '#1e261f';
     ctx.lineWidth = 3.5 * scale;
     ctx.stroke();
@@ -85,7 +87,8 @@ function render() {
 function update() {
   composite(result, source);
   render();
-  byId('undo').disabled = !regions.length;
+  byId('undo').disabled = !undoStack.length;
+  byId('redo').disabled = !redoStack.length;
   byId('reset').disabled = !regions.length;
   const count = regions.length;
   status(count ? count + (count === 1 ? ' region selected' : ' regions selected') : 'Draw to select a region');
@@ -150,6 +153,8 @@ function setImage(decoded, name, label = name) {
   image = decoded;
   filename = name;
   regions = [];
+  undoStack.length = 0;
+  redoStack.length = 0;
   stroke = undefined;
   const scale = Math.min(1, 1100 / Math.max(width, height));
   canvas.width = source.width = result.width = Math.max(1, Math.round(width * scale));
@@ -175,8 +180,7 @@ function eventPoint(event, rect) {
 }
 
 function addPoint(point) {
-  const adjusted = stroke.radius ? snapPoint(point, edges, canvas.width, canvas.height, stroke.radius) : point;
-  const normalized = { x: adjusted.x / canvas.width, y: adjusted.y / canvas.height };
+  const normalized = { x: point.x / canvas.width, y: point.y / canvas.height };
   const previous = stroke.points.at(-1);
   if (!previous || previous.x !== normalized.x || previous.y !== normalized.y) stroke.points.push(normalized);
 }
@@ -218,8 +222,12 @@ canvas.addEventListener('pointerup', event => {
     status('Draw around an area before releasing.');
     return;
   }
-  regions.push({ mode: outline.mode, points: outline.points });
-  update();
+  const points = outline.radius ? outline.points.map(point => {
+    const { width, height } = canvas;
+    const snapped = snapPoint({ x: point.x * width, y: point.y * height }, edges, width, height, outline.radius);
+    return { x: snapped.x / width, y: snapped.y / height };
+  }) : outline.points;
+  commitRegions([...regions, { mode: outline.mode, points }]);
 });
 for (const type of ['pointercancel', 'lostpointercapture']) {
   canvas.addEventListener(type, event => {
@@ -264,8 +272,37 @@ for (const name of ['keep', 'remove']) {
 }
 byId('edit').addEventListener('click', () => setView(false));
 byId('preview').addEventListener('click', () => setView(true));
-byId('undo').addEventListener('click', () => { regions.pop(); update(); });
-byId('reset').addEventListener('click', () => { regions = []; update(); });
+function commitRegions(next) {
+  undoStack.push(regions);
+  redoStack.length = 0;
+  regions = next;
+  update();
+}
+
+function restoreRegions(from, to) {
+  if (!from.length || stroke) return;
+  to.push(regions);
+  regions = from.pop();
+  update();
+}
+
+const undo = () => restoreRegions(undoStack, redoStack);
+const redo = () => restoreRegions(redoStack, undoStack);
+byId('undo').addEventListener('click', undo);
+byId('redo').addEventListener('click', redo);
+byId('reset').addEventListener('click', () => {
+  if (regions.length && !stroke) commitRegions([]);
+});
+document.addEventListener('keydown', event => {
+  if (event.defaultPrevented || !event.ctrlKey || event.altKey || event.metaKey || event.shiftKey ||
+      event.target.closest?.('input, textarea, select, [contenteditable]')) return;
+  const key = event.key.toLowerCase();
+  if (key === 'z' || key === 'y') {
+    event.preventDefault();
+    if (key === 'z') undo();
+    else redo();
+  }
+});
 byId('format').addEventListener('change', event => {
   const label = { png: 'PNG', jpeg: 'JPEG', webp: 'WebP' }[event.target.value];
   byId('download-button').querySelector('span').textContent = 'Download ' + label;

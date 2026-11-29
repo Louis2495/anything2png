@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f6f7f2">
   <link rel="icon" href="./public/favicon.svg" type="image/svg+xml">
-  <title>Anything2PNG — Image workspace</title>
+  <title>Anything2PNG — Image editor</title>
   <link rel="stylesheet" href="./public/style.css">
   <script type="module" src="./public/app.js"></script>
 </head>
@@ -18,6 +18,7 @@
     <symbol id="keep-icon" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m13-5v3a2 2 0 0 1-2 2h-3M8 12l3 3 5-6"/></symbol>
     <symbol id="remove-icon" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m13-5v3a2 2 0 0 1-2 2h-3M9 9l6 6m0-6-6 6"/></symbol>
     <symbol id="undo-icon" viewBox="0 0 24 24"><path d="m9 14-5-5 5-5M4 9h11a5 5 0 1 1 0 10h-3"/></symbol>
+    <symbol id="redo-icon" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5m5 5H9a5 5 0 1 0 0 10h3"/></symbol>
     <symbol id="reset-icon" viewBox="0 0 24 24"><path d="M4 11a8 8 0 1 1 2 7m-2-7V5m0 6h6"/></symbol>
     <symbol id="spark" viewBox="0 0 24 24"><path d="M12 2c1.4 6.4 3.6 8.6 10 10-6.4 1.4-8.6 3.6-10 10-1.4-6.4-3.6-8.6-10-10 6.4-1.4 8.6-3.6 10-10Z"/></symbol>
   </svg>
@@ -30,7 +31,6 @@
   </header>
   <main>
     <div class="intro">
-      <p class="eyebrow"><span></span> IMAGE WORKSPACE</p>
       <h1>Convert &amp; cut out.</h1>
       <p>Open an image, trace what you want to keep or remove, and export it in your format.</p>
     </div>
@@ -63,9 +63,10 @@
             <button class="tool" id="keep" aria-pressed="true"><span class="tool-icon"><svg><use href="#keep-icon"/></svg></span><span><strong>Keep region</strong><small>Preserve the area inside</small></span></button>
             <button class="tool" id="remove" aria-pressed="false"><span class="tool-icon"><svg><use href="#remove-icon"/></svg></span><span><strong>Remove region</strong><small>Make the area inside transparent</small></span></button>
           </div>
-          <label class="snap"><svg><use href="#spark"/></svg><span><strong>Edge snapping</strong><small>Guide strokes to nearby edges</small></span><input id="snap" type="checkbox" checked><span class="switch" aria-hidden="true"></span></label>
+          <label class="snap"><svg><use href="#spark"/></svg><span><strong>Edge snapping</strong><small>Snap outlines when you release</small></span><input id="snap" type="checkbox" checked><span class="switch" aria-hidden="true"></span></label>
           <div class="history">
-            <button id="undo" class="button quiet" disabled><svg><use href="#undo-icon"/></svg> Undo</button>
+            <button id="undo" class="button quiet" aria-keyshortcuts="Control+Z" disabled><svg><use href="#undo-icon"/></svg> Undo <kbd>Ctrl+Z</kbd></button>
+            <button id="redo" class="button quiet" aria-keyshortcuts="Control+Y" disabled><svg><use href="#redo-icon"/></svg> Redo <kbd>Ctrl+Y</kbd></button>
             <button id="reset" class="button quiet" disabled><svg><use href="#reset-icon"/></svg> Reset</button>
           </div>
         </section>
