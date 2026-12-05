@@ -1,11 +1,11 @@
 # Anything2PNG
 
-[Open Anything2PNG](https://louis2495.github.io/anything2png/). The home page opens the image editor. Pick **All tools** to open the file toolkit.
+[Open Anything2PNG](https://louis2495.github.io/anything2png/). The home page opens the image editor. Pick **All tools** to open the file toolkit. Drop files on **Open files** to go to the matching workflow, or browse and search for a specific task.
 
 ## Use it
 
 - **Images** — Open Convert images to export PNG, JPEG, WebP, ICO, BMP, PDF, or PowerPoint. Use Scan with camera to start a PDF from photos. Supported imports include browser-supported images, HEIC, and TIFF. Use the image editor for live-snapped cutouts, brush strokes, shapes, text, and markup erasing. Extend any side with white, transparent, or custom-colored space. Crop, rotate, flip, resize, or adjust brightness, contrast, and saturation. Preview the result and export it at the edited dimensions. Use Adjust outline to drag a misplaced edge into position. With snapping enabled, the edited section refits to nearby edges when you release. Use Ctrl+Z to undo and Ctrl+Y to redo.
-- **PDF** — Open Edit PDF and select an action. Apply several edits to the same PDF, then download it. Merge, split, reorder, rotate, crop, redact, compare, compress, flatten, and rebuild PDFs. Add text, page numbers, watermarks, and visible signatures. Fill interactive forms, set or remove a known password, extract text or images, scan images, run OCR, or present a PDF.
+- **PDF** — Open a PDF and choose a quick action, or expand **All PDF actions** for the full list. Apply several edits to the same PDF, then download it. Merge, split, reorder, rotate, crop, redact, compare, compress, flatten, and rebuild PDFs. Add text, page numbers, watermarks, and visible signatures. Fill interactive forms, set or remove a known password, extract text or images, scan images, run OCR, or present a PDF.
 - **Media** — Open Convert video & audio to get formats for the selected file, export GIFs, extract audio, and read text aloud with your browser's voices.
 - **Documents** — Convert document handles DOCX, TXT, HTML, Markdown, EPUB, XLSX, CSV, JSON, XML, and PPTX. Choose a file to see compatible output formats. Export PDFs to DOCX, XLSX, PPTX, HTML, EPUB, and TXT.
 - **Archives** — Manage archives groups ZIP and TAR creation, archive conversion, and extraction, including RAR. Use Identify file type to check what a file contains.

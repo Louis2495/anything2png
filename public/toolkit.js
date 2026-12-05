@@ -1,4 +1,4 @@
-import { categories, conversionTarget, findConversion, groupedExecution, groupedOptions, groupedTools, pdfActions, pdfActionGroups, pdfEditor, toolkitCards } from './catalog.js?v=grouped-converters';
+import { conversionTarget, findConversion, groupedExecution, groupedOptions, groupedTools, pdfActions, pdfActionGroups, pdfEditor, routeFiles, toolkitCards } from './catalog.js?v=file-first';
 import { icon } from './icons.js';
 
 const byId = id => document.getElementById(id);
@@ -16,7 +16,6 @@ const pdfOutputActions = new Set(['rotate', 'organize', 'crop', 'merge', 'number
 let inPdfEditor = false;
 let workingPdf;
 let workingName;
-let category = 'all';
 let active;
 let files = [];
 let urls = [];
@@ -38,7 +37,6 @@ function clearResult() {
   urls = [];
   download.hidden = true;
   if (workingPdf) showDownload(workingPdf);
-
 }
 
 function iconButton(name, label, handler) {
@@ -61,21 +59,19 @@ function renderGrid() {
     return conversion ? tool.id === conversion.id : query.every(word => /^(to|from|and)$/.test(word) || terms.includes(word));
   };
   const matchingAction = query.length && [...pdfActions.values()].find(matchesText);
-  const matchingMember = tool => query.length && groupedTools.get(tool.id)?.find(member =>
-    (category === 'all' || category === tool.category || category === member.category) && matchesText(member));
-  const matches = toolkitCards.filter(tool =>
-    ((category === 'all' || category === tool.category) && (matchesText(tool) || (tool === pdfEditor && matchingAction))) ||
-    matchingMember(tool));
-  byId('tool-grid').replaceChildren(...matches.map(tool => {
+  const matchingMember = tool => query.length && groupedTools.get(tool.id)?.find(matchesText);
+  const matches = toolkitCards.filter(tool => matchesText(tool) || (tool === pdfEditor && matchingAction) || matchingMember(tool));
+  function card(tool) {
     const button = document.createElement('button');
     button.className = 'card tool-card';
     button.dataset.category = tool.category;
     button.innerHTML = '<span class="category-icon">' + icon(tool.icon) + '</span><span><strong></strong></span>';
     const label = button.querySelector('strong');
     label.textContent = tool.label;
-    if (tool.subtitle) {
+    const subtitle = tool === pdfEditor && matchingAction && !matchesText(pdfEditor) ? matchingAction.label : tool.subtitle;
+    if (subtitle) {
       const details = document.createElement('small');
-      details.textContent = tool.subtitle;
+      details.textContent = subtitle;
       details.setAttribute('aria-hidden', 'true');
       label.after(details);
     }
@@ -89,22 +85,15 @@ function renderGrid() {
       }
     });
     return button;
-  }));
+  }
+  const extra = new Set(['image-editor', 'speech', 'detect']);
+  const searching = Boolean(query.length);
+  byId('more-tools').hidden = searching;
+  byId('more-tool-grid').replaceChildren(...toolkitCards.filter(tool => extra.has(tool.id)).map(card));
+  byId('tool-grid').replaceChildren(...matches.filter(tool => searching || !extra.has(tool.id)).map(card));
   if (!matches.length) byId('tool-grid').textContent = 'No matching tools.';
 }
 
-for (const [id, [label, symbol]] of Object.entries(categories)) {
-  const button = document.createElement('button');
-  button.className = 'button category';
-  button.setAttribute('aria-pressed', String(category === id));
-  button.innerHTML = icon(symbol) + label;
-  button.addEventListener('click', () => {
-    category = id;
-    for (const item of byId('categories').children) item.setAttribute('aria-pressed', String(item === button));
-    renderGrid();
-  });
-  byId('categories').append(button);
-}
 document.querySelectorAll('[data-icon]').forEach(element => { element.innerHTML = icon(element.dataset.icon); });
 byId('search').addEventListener('input', renderGrid);
 renderGrid();
@@ -115,6 +104,44 @@ for (const [label, ids] of pdfActionGroups) {
   for (const id of ids) group.append(new Option(pdfActions.get(id).label, id));
   pdfAction.append(group);
 }
+
+const quickActions = [
+  ['merge', 'Merge', 'merge'], ['rotate', 'Rotate', 'rotate'],
+  ['organize', 'Reorder', 'organize'], ['redact', 'Redact', 'crop'],
+];
+for (const [id, label, symbol] of quickActions) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'button nav-link';
+  button.dataset.pdfAction = id;
+  button.innerHTML = icon(symbol) + label;
+  button.addEventListener('click', () => changePdfAction(id));
+  byId('pdf-quick-actions').append(button);
+}
+
+function openFiles(selected) {
+  const route = routeFiles(selected);
+  if (!route) return;
+  const grouped = route.id === pdfEditor.id;
+  const tool = grouped && route.action ? pdfActions.get(route.action) : toolkitCards.find(item => item.id === route.id);
+  open(tool, undefined, grouped);
+  choose(selected);
+  if (route.id === 'archives' && selected.length > 1) status.textContent = 'Package these files together as ZIP or TAR.';
+}
+
+const quickFiles = byId('quick-files');
+const quickDrop = byId('quick-drop');
+quickFiles.addEventListener('change', () => {
+  openFiles([...quickFiles.files]);
+  quickFiles.value = '';
+});
+quickDrop.addEventListener('dragover', event => { event.preventDefault(); quickDrop.classList.add('dragging'); });
+quickDrop.addEventListener('dragleave', () => quickDrop.classList.remove('dragging'));
+quickDrop.addEventListener('drop', event => {
+  event.preventDefault();
+  quickDrop.classList.remove('dragging');
+  openFiles([...event.dataTransfer.files]);
+});
 
 function open(tool, format, grouped = false, member) {
   revision++;
@@ -127,7 +154,9 @@ function open(tool, format, grouped = false, member) {
   busy = false;
   run.disabled = pdfAction.disabled = false;
   clearResult();
-  byId('pdf-action-label').hidden = !grouped;
+  for (const button of byId('pdf-quick-actions').children) button.disabled = false;
+  byId('pdf-choices').hidden = !grouped;
+  byId('pdf-more-actions').open = grouped && tool !== pdfEditor && !quickActions.some(([id]) => id === tool.id);
   configure(tool, format);
   dialog.showModal();
 }
@@ -138,9 +167,16 @@ function configure(tool, format) {
   dialog.dataset.category = heading.category;
   byId('tool-icon').innerHTML = icon(heading.icon);
   byId('tool-title').textContent = heading.label;
-  if (inPdfEditor) pdfAction.value = tool === pdfEditor ? '' : tool.id;
+  if (inPdfEditor) {
+    pdfAction.value = tool === pdfEditor ? '' : tool.id;
+    for (const button of byId('pdf-quick-actions').children) {
+      button.setAttribute('aria-pressed', String(button.dataset.pdfAction === tool.id));
+    }
+  }
   run.disabled = tool === pdfEditor;
-  run.lastChild.textContent = inPdfEditor && pdfOutputActions.has(tool.id) ? ' Apply' : ' Run';
+  const action = inPdfEditor ? (pdfOutputActions.has(tool.id) ? 'Apply' : 'Run')
+    : tool.id.startsWith('convert-') ? 'Convert' : tool.id === 'detect' ? 'Identify' : tool.id === 'speech' ? 'Read aloud' : 'Run';
+  run.lastChild.textContent = ' ' + action;
   const hint = byId('tool-hint');
   hint.textContent = tool.hint || '';
   hint.hidden = !tool.hint;
@@ -175,21 +211,42 @@ function configure(tool, format) {
   if (tool.selection) addSelection();
   if (tool.id === 'organize') addOrganizer();
   renderFiles();
+  if (files.length) showPdfPreview();
 }
 
-pdfAction.addEventListener('change', () => {
-  if (busy) return;
+pdfAction.addEventListener('change', () => changePdfAction(pdfAction.value));
+
+function changePdfAction(id) {
+  if (busy || active.id === id) return;
   revision++;
-  const tool = pdfActions.get(pdfAction.value);
+  const tool = pdfActions.get(id);
   if (!tool.multiple) files = files.slice(0, 1);
   clearResult();
   configure(tool);
-});
+}
+
+function showPdfPreview() {
+  byId('tool-options').querySelector('[data-auto-preview]')?.click();
+}
 
 function renderOptions(format = requestedFormat) {
   const grouped = groupedTools.has(active.id);
   const options = grouped ? groupedOptions(active, files, requestedTool, archiveAction) : active.options;
-  byId('tool-options').replaceChildren(...options.map(makeOption));
+  const host = byId('tool-options');
+  host.replaceChildren();
+  host.hidden = Boolean(active.accept && !files.length && !requestedFormat);
+  const basic = options.filter(option => option.id !== 'box' && (option.id !== 'pages' || ['organize', 'split'].includes(active.id)));
+  host.append(...basic.map(makeOption));
+  const advanced = options.filter(option => !basic.includes(option));
+  if (advanced.length) {
+    const details = document.createElement('details');
+    details.id = 'pdf-advanced';
+    const summary = document.createElement('summary');
+    summary.textContent = 'Page and area settings';
+    if (!active.selection) summary.textContent = 'Page range';
+    details.append(summary, ...advanced.map(makeOption));
+    host.append(details);
+  }
   const output = byId('option-format');
   const match = output && [...output.options].find(option => option.value.toLowerCase() === format);
   if (match) output.value = match.value;
@@ -200,6 +257,7 @@ function renderOptions(format = requestedFormat) {
     hint.textContent = note || '';
     hint.hidden = !note;
     run.disabled = !files.length || (active.id === 'convert-documents' && !target);
+    if (active.id === 'archives') run.lastChild.textContent = ' ' + byId('option-archive-action').value;
     if (files.length && run.disabled) status.textContent = 'Choose a supported document, spreadsheet, or PowerPoint file.';
   }
 }
@@ -245,17 +303,19 @@ function addSelection() {
   button.type = 'button';
   button.className = 'button quiet';
   button.innerHTML = icon('crop') + 'Draw area';
-  const pageOption = makeOption({ id: 'draw-page', label: 'Preview page', type: 'number', placeholder: '1' });
+  button.dataset.autoPreview = '';
+  const pageOption = makeOption({ id: 'draw-page', label: 'Preview page', type: 'number', value: '1' });
   const stage = document.createElement('div');
   stage.className = 'selection-stage';
   button.addEventListener('click', async () => {
     if (!files[0]) { status.textContent = 'Choose a PDF first.'; return; }
+    const [file] = files;
     const token = revision;
     button.disabled = true;
     try {
       const page = Number(byId('option-draw-page').value || 1);
       const { previewPage } = await import('./vendor/pdf.js');
-      const canvas = await previewPage(files[0], page);
+      const canvas = await previewPage(file, page);
       if (token !== revision) return;
       const outline = document.createElement('div');
       outline.className = 'selection-outline';
@@ -286,7 +346,9 @@ function addSelection() {
         start = undefined;
         if (!box || box[2] < .5 || box[3] < .5) { outline.hidden = true; return; }
         byId('option-box').value = box.map(value => value.toFixed(2)).join(', ');
-        byId('option-pages').value ||= String(page);
+        const pages = byId('option-pages');
+        if (!byId('pdf-advanced').open || !pages.value) pages.value = String(page);
+        status.textContent = 'Area selected.';
       });
       canvas.addEventListener('pointercancel', () => { start = undefined; outline.hidden = true; });
       status.textContent = 'Drag over the page.';
@@ -296,7 +358,10 @@ function addSelection() {
       button.disabled = false;
     }
   });
-  container.append(pageOption, button, stage);
+  const navigation = document.createElement('div');
+  navigation.className = 'preview-navigation';
+  navigation.append(pageOption, button);
+  container.append(navigation, stage);
   byId('tool-options').append(container);
 }
 
@@ -307,15 +372,17 @@ function addOrganizer() {
   toggle.className = 'button quiet';
   toggle.type = 'button';
   toggle.innerHTML = icon('organize') + 'Show pages';
+  toggle.dataset.autoPreview = '';
   const pagesInput = byId('option-pages');
   pagesInput.addEventListener('input', () => preview.replaceChildren());
   toggle.addEventListener('click', async () => {
     if (!files[0]) { status.textContent = 'Choose a PDF first.'; return; }
+    const [file] = files;
     const token = revision;
     toggle.disabled = true;
     try {
       const { thumbnails } = await import('./vendor/pdf.js');
-      const pages = await thumbnails(files[0], pagesInput.value);
+      const pages = await thumbnails(file, pagesInput.value);
       if (token !== revision) return;
       function draw() {
         pagesInput.value = pages.map(item => item.page).join(', ');
@@ -366,7 +433,9 @@ function choose(selected) {
   dialog.querySelectorAll('[id^=option-field-]').forEach(field => field.parentElement.remove());
   status.textContent = '';
   if (groupedTools.has(active.id)) renderOptions();
+  else byId('tool-options').hidden = false;
   renderFiles();
+  if (files.length) showPdfPreview();
 }
 
 function editFiles(index, offset) {
@@ -391,6 +460,12 @@ function editFiles(index, offset) {
 }
 
 function renderFiles() {
+  drop.classList.toggle('has-files', Boolean(files.length));
+  drop.querySelector('strong').textContent = files.length ? (active.multiple ? 'Add files' : 'Replace file') : 'Choose files';
+  byId('pdf-choices').hidden = !inPdfEditor || !files.length;
+  if (!groupedTools.has(active.id)) {
+    run.disabled = busy || active === pdfEditor || (Boolean(active.accept) && !files.length);
+  }
   imageHandoff.hidden = files.length !== 1 || active.id !== 'convert-images';
 
   byId('file-list').replaceChildren(...files.map((file, index) => {
@@ -520,6 +595,7 @@ byId('tool-form').addEventListener('submit', async event => {
   busy = true;
   byId('tool-options').querySelectorAll('select').forEach(control => { control.disabled = true; });
   run.disabled = pdfAction.disabled = true;
+  for (const button of byId('pdf-quick-actions').children) button.disabled = true;
   status.textContent = 'Working…';
   try {
     const output = await execute(id, selected, options, message => {
@@ -532,6 +608,7 @@ byId('tool-form').addEventListener('submit', async event => {
     if (token === revision) {
       busy = false;
       run.disabled = pdfAction.disabled = false;
+      for (const button of byId('pdf-quick-actions').children) button.disabled = false;
       byId('tool-options').querySelectorAll('select').forEach(control => { control.disabled = false; });
     }
   }

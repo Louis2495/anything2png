@@ -159,3 +159,21 @@ export function groupedExecution(card, files, options, requested) {
   if (card.id === 'archives') return 'archive-' + options['archive-action'].toLowerCase();
   return conversionTarget(card, files[0], requested)?.id;
 }
+
+export function routeFiles(files) {
+  const kinds = files.map(file => {
+    const extension = extensionOf(file);
+    if (extension === 'pdf' || file.type === 'application/pdf') return 'pdf-editor';
+    if (isArchive(file)) return 'archives';
+    if (/^(gif|png|jpe?g|webp|bmp|ico|svg|tiff?|heic|heif|avif)$/.test(extension) || file.type?.startsWith('image/')) return 'convert-images';
+    if (conversionTarget({ id: 'convert-documents' }, file)) return 'convert-documents';
+    if (/^(mp4|mov|avi|mkv|webm|mp3|wav|ogg|oga|flac|aac|m4a)$/.test(extension) || /^(audio|video)\//.test(file.type || '')) return 'convert-media';
+    return 'detect';
+  });
+  const kind = kinds[0];
+  if (!kind) return;
+  if (files.length === 1) return { id: kind };
+  if (kind === 'pdf-editor' && kinds.every(item => item === kind)) return { id: kind, action: 'merge' };
+  if (kind === 'convert-images' && kinds.every(item => item === kind)) return { id: kind };
+  return { id: 'archives' };
+}
